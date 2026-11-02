@@ -138,6 +138,9 @@ export function PendenciasScreen() {
     }
   };
 
+  const podeDarBaixa = (item: Pendencia) =>
+    profile?.role === 'gestor' || (item.registradoPor != null && item.registradoPor === profile?.id);
+
   const darBaixa = (item: Pendencia) => {
     confirmar(
       'Dar baixa',
@@ -164,7 +167,8 @@ export function PendenciasScreen() {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
     >
       <Text style={styles.subtitle}>
-        Produto separado/reservado pra um cliente buscar depois — lista compartilhada, qualquer um dá baixa.
+        Produto separado/reservado pra um cliente buscar depois — todos veem a lista, mas só quem registrou dá
+        baixa na própria pendência.
       </Text>
 
       <Card>
@@ -269,20 +273,28 @@ export function PendenciasScreen() {
                 </Text>
               </View>
             </View>
-            <Pressable
-              style={styles.botaoBaixa}
-              onPress={() => darBaixa(item)}
-              disabled={baixandoId === item.id}
-            >
-              {baixandoId === item.id ? (
-                <ActivityIndicator color={colors.navy} size="small" />
-              ) : (
-                <>
-                  <Ionicons name="checkmark-circle-outline" size={18} color={colors.navy} />
-                  <Text style={styles.botaoBaixaTexto}>Dar baixa</Text>
-                </>
-              )}
-            </Pressable>
+            {/* só quem registrou (ou o gestor) dá baixa — o banco também
+                barra (migracao_pendencias_baixa_dono.sql, 02/11/2026) */}
+            {podeDarBaixa(item) ? (
+              <Pressable
+                style={styles.botaoBaixa}
+                onPress={() => darBaixa(item)}
+                disabled={baixandoId === item.id}
+              >
+                {baixandoId === item.id ? (
+                  <ActivityIndicator color={colors.navy} size="small" />
+                ) : (
+                  <>
+                    <Ionicons name="checkmark-circle-outline" size={18} color={colors.navy} />
+                    <Text style={styles.botaoBaixaTexto}>Dar baixa</Text>
+                  </>
+                )}
+              </Pressable>
+            ) : (
+              <Text style={styles.baixaSoDono}>
+                Só {item.nomeRegistradoPor ?? 'quem registrou'} pode dar baixa nesta pendência.
+              </Text>
+            )}
           </Card>
         ))
       )}
@@ -400,6 +412,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   botaoBaixaTexto: { color: colors.navy, fontWeight: '700', fontSize: 13 },
+  baixaSoDono: { fontSize: 12, color: colors.textMuted, marginTop: 12, textAlign: 'center' },
   modalFundo: { flex: 1, backgroundColor: 'rgba(0,0,0,0.9)', alignItems: 'center', justifyContent: 'center' },
   modalFoto: { width: '100%', height: '80%' },
   modalFechar: { position: 'absolute', top: 48, right: 20, padding: 8 },

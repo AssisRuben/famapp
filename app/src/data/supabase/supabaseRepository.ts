@@ -2133,6 +2133,7 @@ class SupabaseRepository implements DataRepository {
       baixada: r.baixada,
       baixadaEm: r.baixada_em,
       nomeRegistradoPor: r.nome_registrado_por,
+      registradoPor: r.registrado_por ?? null,
     }));
   }
 

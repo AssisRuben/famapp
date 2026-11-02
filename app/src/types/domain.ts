@@ -1069,6 +1069,9 @@ export interface Pendencia {
   baixada: boolean;
   baixadaEm: string | null;
   nomeRegistradoPor: string | null;
+  // uuid de quem registrou — só essa pessoa (ou o gestor) dá baixa
+  // (02/11/2026, ver supabase/migracao_pendencias_baixa_dono.sql).
+  registradoPor: string | null;
 }
 
 export interface SalvarPendenciaInput {

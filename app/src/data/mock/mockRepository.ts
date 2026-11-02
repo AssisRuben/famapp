@@ -1799,6 +1799,7 @@ class MockRepository implements DataRepository {
       baixada: false,
       baixadaEm: null,
       nomeRegistradoPor: null,
+      registradoPor: null,
     });
     await salvarPendenciasStore(itens);
   }
