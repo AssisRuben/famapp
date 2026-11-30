@@ -42,6 +42,12 @@ import {
   OfertaComplementarDia,
   ParametrosCompra,
   PedidoPendenteCompra,
+  ConversaChat,
+  EnviarMidiaChatInput,
+  MensagemChat,
+  MudancaChat,
+  PerformanceChat,
+  StatusChat,
   Pendencia,
   Profile,
   ProdutoCatalogo,
@@ -110,6 +116,8 @@ const OFERTA_COMPLEMENTAR_DIARIA_KEY = '@farmapp/oferta_complementar_diaria';
 const CONTATOS_CLIENTES_KEY = '@farmapp/contatos_clientes';
 const PRODUTOS_EM_FALTA_KEY = '@farmapp/produtos_em_falta';
 const PENDENCIAS_KEY = '@farmapp/pendencias';
+const SEM_MIDIA_CHAT = { midiaPath: null, midiaSegundos: null, midiaStatus: null, midiaNome: null } as const;
+const NOME_MIDIA_CHAT = { audio: '🎤 Áudio', imagem: '📷 Imagem', documento: '📄 Documento' } as const;
 const COMPRAS_CLASSIFICACOES_KEY = '@farmapp/compras_classificacoes';
 const CARTEIRA_CLIENTES_KEY = '@farmapp/carteira_clientes';
 const SIMULATED_LATENCY_MS = 350;
@@ -1812,6 +1820,232 @@ class MockRepository implements DataRepository {
       existente.baixadaEm = new Date().toISOString();
     }
     await salvarPendenciasStore(itens);
+  }
+
+  // ---------- Chat WhatsApp (só em memória, sem WhatsApp de verdade) ----------
+  private chatConversas: ConversaChat[] = [
+    {
+      id: '1',
+      telefone: '558588887777',
+      nomeWhatsapp: 'Maria',
+      codigoCliente: null,
+      nomeCliente: null,
+      responsavelId: null,
+      nomeResponsavel: null,
+      situacao: 'aberta',
+      ultimaMsgEm: new Date(Date.now() - 5 * 60000).toISOString(),
+      ultimaMsgTexto: 'Boa tarde! Vocês têm dipirona?',
+      ultimaMsgDirecao: 'recebida',
+      naoLidas: 1,
+      podeResponder: true,
+      responderAte: new Date(Date.now() + 30 * 86400000).toISOString(),
+      esperandoDesde: new Date(Date.now() - 6 * 60000).toISOString(),
+      esperaMin: 6,
+      atrasada: true,
+      naoAtendimento: false,
+    },
+    {
+      id: '2',
+      telefone: '558599990000',
+      nomeWhatsapp: 'José',
+      codigoCliente: null,
+      nomeCliente: null,
+      responsavelId: null,
+      nomeResponsavel: null,
+      situacao: 'aberta',
+      ultimaMsgEm: new Date(Date.now() - 40 * 86400000).toISOString(),
+      ultimaMsgTexto: 'Obrigado!',
+      ultimaMsgDirecao: 'recebida',
+      naoLidas: 0,
+      podeResponder: false,
+      responderAte: new Date(Date.now() - 10 * 86400000).toISOString(),
+      esperandoDesde: null,
+      esperaMin: null,
+      atrasada: false,
+      naoAtendimento: false,
+    },
+  ];
+
+  private chatMensagens: Record<string, MensagemChat[]> = {
+    '1': [
+      {
+        id: 'm1', direcao: 'recebida', tipo: 'imagem', texto: null, status: 'recebida', erro: null,
+        nomeAutor: null, criadoEm: new Date(Date.now() - 6 * 60000).toISOString(), ...SEM_MIDIA_CHAT,
+      },
+      {
+        id: 'm2', direcao: 'recebida', tipo: 'texto', texto: 'Boa tarde! Vocês têm dipirona?', status: 'recebida',
+        erro: null, nomeAutor: null, criadoEm: new Date(Date.now() - 5 * 60000).toISOString(), ...SEM_MIDIA_CHAT,
+      },
+    ],
+    '2': [
+      {
+        id: 'm3', direcao: 'enviada', tipo: 'texto', texto: 'Sua encomenda chegou.', status: 'falhou',
+        erro: 'Não saiu em 30 minutos.', nomeAutor: 'Celular da loja',
+        criadoEm: new Date(Date.now() - 41 * 86400000).toISOString(), ...SEM_MIDIA_CHAT,
+      },
+      {
+        id: 'm4', direcao: 'recebida', tipo: 'texto', texto: 'Obrigado!', status: 'recebida', erro: null,
+        nomeAutor: null, criadoEm: new Date(Date.now() - 40 * 86400000).toISOString(), ...SEM_MIDIA_CHAT,
+      },
+    ],
+  };
+
+  private alterarConversaChat(id: string, mudanca: Partial<ConversaChat>): void {
+    this.chatConversas = this.chatConversas.map((c) => (c.id === id ? { ...c, ...mudanca } : c));
+  }
+
+  async getStatusChat(): Promise<StatusChat> {
+    return { configurado: true, conexao: 'open' };
+  }
+
+  async getConversasChat(ids?: string[]): Promise<ConversaChat[]> {
+    return delay(this.chatConversas.filter((c) => !ids || ids.includes(c.id)).sort((a, b) => (b.ultimaMsgEm ?? '').localeCompare(a.ultimaMsgEm ?? '')));
+  }
+
+  async getMensagensChat(conversaId: string, limite: number): Promise<MensagemChat[]> {
+    return delay((this.chatMensagens[conversaId] ?? []).slice(-limite));
+  }
+
+  async getMensagensChatPorId(conversaId: string, ids: string[]): Promise<MensagemChat[]> {
+    return (this.chatMensagens[conversaId] ?? []).filter((m) => ids.includes(m.id));
+  }
+
+  async contarNaoLidasChat(): Promise<number> {
+    return this.chatConversas.reduce((soma, c) => soma + c.naoLidas, 0);
+  }
+
+  async enviarTextoChat(conversaId: string, texto: string): Promise<void> {
+    const agora = new Date().toISOString();
+    this.chatMensagens[conversaId] = [
+      ...(this.chatMensagens[conversaId] ?? []),
+      {
+        id: `m${Date.now()}`, direcao: 'enviada', tipo: 'texto', texto, status: 'enviada', erro: null,
+        nomeAutor: 'Você', criadoEm: agora, ...SEM_MIDIA_CHAT,
+      },
+    ];
+    this.alterarConversaChat(conversaId, {
+      ultimaMsgEm: agora, ultimaMsgTexto: texto, ultimaMsgDirecao: 'enviada', naoLidas: 0,
+      esperandoDesde: null, esperaMin: null, atrasada: false,
+    });
+  }
+
+  async novoCaminhoMidiaChat(extensao: string): Promise<string> {
+    return `enviadas/mock/${Date.now()}.${extensao}`;
+  }
+
+  // sem Storage no mock: o arquivo só abre na sessão que enviou
+  async enviarMidiaChat(conversaId: string, path: string, input: EnviarMidiaChatInput): Promise<void> {
+    if ((this.chatMensagens[conversaId] ?? []).some((m) => m.midiaPath === path)) return;
+    const agora = new Date().toISOString();
+    const tipo = input.mime.startsWith('audio/') ? 'audio' : input.mime.startsWith('image/') ? 'imagem' : 'documento';
+    this.chatMensagens[conversaId] = [
+      ...(this.chatMensagens[conversaId] ?? []),
+      {
+        id: `m${Date.now()}`, direcao: 'enviada', tipo, texto: input.texto || null, status: 'enviada', erro: null,
+        nomeAutor: 'Você', criadoEm: agora, midiaPath: path, midiaSegundos: input.segundos ?? null,
+        midiaStatus: 'pronta', midiaNome: input.nome ?? null,
+      },
+    ];
+    this.alterarConversaChat(conversaId, {
+      ultimaMsgEm: agora, ultimaMsgTexto: NOME_MIDIA_CHAT[tipo], ultimaMsgDirecao: 'enviada', naoLidas: 0,
+    });
+  }
+
+  async getUrlsMidiaChat(_paths: string[]): Promise<Record<string, string>> {
+    return {};
+  }
+
+  async baixarMidiaDeNovoChat(_mensagemId: string): Promise<void> {}
+
+  async getAtrasadasChat(): Promise<ConversaChat[]> {
+    return this.chatConversas.filter((c) => c.atrasada);
+  }
+
+  async getEsperandoChat(): Promise<ConversaChat[]> {
+    return this.chatConversas.filter((c) => c.esperandoDesde && !c.naoAtendimento);
+  }
+
+  private chatPlantao = false;
+
+  async getPlantaoChat(): Promise<boolean> {
+    return this.chatPlantao;
+  }
+
+  async definirPlantaoChat(ativo: boolean): Promise<void> {
+    this.chatPlantao = ativo;
+  }
+
+  // Todas as linhas, como o gestor vê; a tela do vendedor usa só a dele e a da loja.
+  async getPerformanceChat(_dataInicio: string, _dataFim: string): Promise<PerformanceChat> {
+    const zero = {
+      respostas: 0, noPrazo: 0, primeiraMediana: null, tempoMedio: null, maiorEspera: null, aposAlerta: null, alertas: 0,
+      alertasFila: 0, viraramDia: 0, mensagens: 0, audios: 0, fotos: 0, documentos: 0, falhas: 0, conversas: 0,
+      conversasVinculadas: 0, clientes: 0, assumidas: 0, resolvidas: 0, reabertas: 0, compraram: 0, valor: 0, margem: 0,
+    };
+    return delay({
+      limiteMin: 5,
+      gravandoDesde: todayISO(),
+      horas: Array.from({ length: 24 }, (_, h) => (h < 8 || h > 21 ? 0 : 4 + ((h * 7) % 11))),
+      linhas: [
+        {
+          ...zero, chave: 'loja', tipo: 'loja', nome: 'Loja', respostas: 42, noPrazo: 31, primeiraMediana: 3.4, tempoMedio: 4.8,
+          maiorEspera: 72, aposAlerta: 3.1, alertas: 11, alertasFila: 6, viraramDia: 2, mensagens: 130, audios: 22, fotos: 15,
+          documentos: 4, falhas: 1, conversas: 36, conversasVinculadas: 21, clientes: 20, assumidas: 30, resolvidas: 27, reabertas: 3,
+          compraram: 9, valor: 1240.5, margem: 402.1,
+        },
+        {
+          ...zero, chave: 'vendedor-101', tipo: 'pessoa', nome: 'JOÃO SILVA', respostas: 20, noPrazo: 17, primeiraMediana: 2.1,
+          tempoMedio: 3.2, maiorEspera: 18, aposAlerta: 2, alertas: 2, viraramDia: 0, mensagens: 70, audios: 12, fotos: 8,
+          documentos: 2, conversas: 19, conversasVinculadas: 12, clientes: 12, assumidas: 16, resolvidas: 15, reabertas: 1, compraram: 6,
+          valor: 820, margem: 270.4,
+        },
+        {
+          ...zero, chave: 'vendedor-102', tipo: 'pessoa', nome: 'MARIA DE SOUZA', respostas: 15, noPrazo: 9, primeiraMediana: 4.9,
+          tempoMedio: 6.1, maiorEspera: 72, aposAlerta: 4.4, alertas: 3, viraramDia: 1, mensagens: 45, audios: 10, fotos: 7,
+          documentos: 2, falhas: 1, conversas: 14, conversasVinculadas: 9, clientes: 9, assumidas: 14, resolvidas: 12, reabertas: 2,
+          compraram: 3, valor: 420.5, margem: 131.7,
+        },
+        { ...zero, chave: 'celular', tipo: 'celular', nome: 'Celular da loja', respostas: 7, noPrazo: 5, primeiraMediana: 3.8, tempoMedio: 5, maiorEspera: 14, mensagens: 15, conversas: 6 },
+      ],
+    });
+  }
+
+  async marcarAtendimentoChat(conversaId: string, atendimento: boolean): Promise<void> {
+    this.alterarConversaChat(conversaId, {
+      naoAtendimento: !atendimento, esperandoDesde: null, esperaMin: null, atrasada: false,
+    });
+  }
+
+  async reenviarMensagemChat(_mensagemId: string): Promise<void> {}
+
+  async marcarLidaChat(conversaId: string, _registrarAcesso: boolean): Promise<void> {
+    this.alterarConversaChat(conversaId, { naoLidas: 0 });
+  }
+
+  async assumirConversaChat(conversaId: string): Promise<void> {
+    this.alterarConversaChat(conversaId, { responsavelId: 'mock', nomeResponsavel: 'Você', situacao: 'aberta' });
+  }
+
+  async liberarConversaChat(conversaId: string): Promise<void> {
+    this.alterarConversaChat(conversaId, { responsavelId: null, nomeResponsavel: null });
+  }
+
+  async resolverConversaChat(conversaId: string): Promise<void> {
+    this.alterarConversaChat(conversaId, {
+      situacao: 'resolvida', responsavelId: null, nomeResponsavel: null, naoLidas: 0,
+      esperandoDesde: null, esperaMin: null, atrasada: false,
+    });
+  }
+
+  async vincularClienteChat(conversaId: string, codigoCliente: number | null): Promise<void> {
+    this.alterarConversaChat(conversaId, {
+      codigoCliente,
+      nomeCliente: codigoCliente == null ? null : `Cliente ${codigoCliente}`,
+    });
+  }
+
+  assinarChat(_aoMudar: (mudanca: MudancaChat) => void): () => void {
+    return () => {};
   }
 
   async getCarteiraClientes(profile: Profile, codigoVendedor?: number): Promise<ClienteCarteira[]> {

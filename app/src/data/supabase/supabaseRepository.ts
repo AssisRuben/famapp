@@ -44,6 +44,12 @@ import {
   OfertaComplementarDia,
   ParametrosCompra,
   PedidoPendenteCompra,
+  ConversaChat,
+  EnviarMidiaChatInput,
+  MensagemChat,
+  MudancaChat,
+  PerformanceChat,
+  StatusChat,
   Pendencia,
   Profile,
   ProdutoCatalogo,
@@ -2168,6 +2174,286 @@ class SupabaseRepository implements DataRepository {
       .update({ baixada: true, baixada_em: new Date().toISOString(), baixada_por: sessao.user?.id ?? null })
       .eq('id', Number(id));
     if (error) throw error;
+  }
+
+  // ---------- Chat WhatsApp ----------
+
+  async getStatusChat(): Promise<StatusChat> {
+    const { data, error } = await supabase.from('chat_config').select('instancia, conexao').eq('id', 1).single();
+    if (error) throw new Error(error.message);
+    return { configurado: !!data.instancia, conexao: data.conexao };
+  }
+
+  async getConversasChat(ids?: string[]): Promise<ConversaChat[]> {
+    let consulta = supabase.from('vw_chat_conversas').select('*');
+    if (ids) consulta = consulta.in('id', ids.map(Number));
+    const { data, error } = await consulta
+      .order('ultima_msg_em', { ascending: false, nullsFirst: false })
+      .limit(300);
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((r) => this.mapearConversaChat(r));
+  }
+
+  async getAtrasadasChat(): Promise<ConversaChat[]> {
+    const { data, error } = await supabase
+      .from('vw_chat_conversas')
+      .select('*')
+      .eq('atrasada', true)
+      .order('esperando_desde', { ascending: true })
+      .limit(50);
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((r) => this.mapearConversaChat(r));
+  }
+
+  async marcarAtendimentoChat(conversaId: string, atendimento: boolean): Promise<void> {
+    await this.rpcChat('chat_marcar_atendimento', { p_conversa: Number(conversaId), p_atendimento: atendimento });
+  }
+
+  async getEsperandoChat(): Promise<ConversaChat[]> {
+    const { data, error } = await supabase
+      .from('vw_chat_conversas')
+      .select('*')
+      .not('esperando_desde', 'is', null)
+      .eq('nao_atendimento', false)
+      .order('esperando_desde', { ascending: true })
+      .limit(100);
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((r) => this.mapearConversaChat(r));
+  }
+
+  async getPlantaoChat(): Promise<boolean> {
+    const { data, error } = await supabase
+      .from('chat_plantao')
+      .select('ate')
+      .gt('ate', new Date().toISOString())
+      .limit(1);
+    if (error) throw new Error(error.message);
+    return (data ?? []).length > 0;
+  }
+
+  async definirPlantaoChat(ativo: boolean): Promise<void> {
+    await this.rpcChat('chat_definir_plantao', { p_ativo: ativo });
+  }
+
+  async getPerformanceChat(dataInicio: string, dataFim: string): Promise<PerformanceChat> {
+    const { data, error } = await supabase.rpc('chat_performance', { p_ini: dataInicio, p_fim: dataFim });
+    if (error) throw new Error(error.message);
+    const r = data as any;
+    const num = (v: unknown) => (v == null ? null : Number(v));
+    return {
+      limiteMin: r.limite_min,
+      gravandoDesde: r.gravando_desde ?? null,
+      horas: r.horas ?? [],
+      linhas: (r.linhas ?? []).map((l: any) => ({
+        chave: l.chave,
+        tipo: l.tipo,
+        nome: l.nome,
+        respostas: l.respostas,
+        noPrazo: l.no_prazo,
+        primeiraMediana: num(l.primeira_mediana),
+        tempoMedio: num(l.tempo_medio),
+        maiorEspera: num(l.maior_espera),
+        aposAlerta: num(l.apos_alerta),
+        alertas: l.alertas,
+        alertasFila: l.alertas_fila,
+        viraramDia: l.viraram_dia,
+        mensagens: l.mensagens,
+        audios: l.audios,
+        fotos: l.fotos,
+        documentos: l.documentos,
+        falhas: l.falhas,
+        conversas: l.conversas,
+        conversasVinculadas: l.conversas_vinculadas,
+        clientes: l.clientes,
+        assumidas: l.assumidas,
+        resolvidas: l.resolvidas,
+        reabertas: l.reabertas,
+        compraram: l.compraram,
+        valor: Number(l.valor),
+        margem: Number(l.margem),
+      })),
+    };
+  }
+
+  private mapearConversaChat(r: any): ConversaChat {
+    return {
+      id: String(r.id),
+      telefone: r.telefone,
+      nomeWhatsapp: r.nome_whatsapp,
+      codigoCliente: r.codigo_cliente,
+      nomeCliente: r.nome_cliente,
+      responsavelId: r.responsavel,
+      nomeResponsavel: r.nome_responsavel,
+      situacao: r.situacao,
+      ultimaMsgEm: r.ultima_msg_em,
+      ultimaMsgTexto: r.ultima_msg_texto,
+      ultimaMsgDirecao: r.ultima_msg_direcao,
+      naoLidas: r.nao_lidas,
+      podeResponder: r.pode_responder,
+      responderAte: r.responder_ate,
+      // ?? : antes da migracao_chat_alertas.sql a view não tem isto
+      esperandoDesde: r.esperando_desde ?? null,
+      esperaMin: r.espera_min ?? null,
+      atrasada: r.atrasada ?? false,
+      naoAtendimento: r.nao_atendimento ?? false,
+    };
+  }
+
+  async getMensagensChat(conversaId: string, limite: number): Promise<MensagemChat[]> {
+    const { data, error } = await supabase
+      .from('vw_chat_mensagens')
+      .select('*')
+      .eq('conversa_id', Number(conversaId))
+      .order('criado_em', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(limite);
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((r) => this.mapearMensagemChat(r)).reverse();
+  }
+
+  async getMensagensChatPorId(conversaId: string, ids: string[]): Promise<MensagemChat[]> {
+    const { data, error } = await supabase
+      .from('vw_chat_mensagens')
+      .select('*')
+      .eq('conversa_id', Number(conversaId))
+      .in('id', ids.map(Number));
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((r) => this.mapearMensagemChat(r));
+  }
+
+  private mapearMensagemChat(r: any): MensagemChat {
+    return {
+      id: String(r.id),
+      direcao: r.direcao,
+      tipo: r.tipo,
+      texto: r.texto,
+      status: r.status,
+      erro: r.erro,
+      nomeAutor: r.nome_autor,
+      criadoEm: r.criado_em,
+      // ?? null: antes da migracao_chat_midia.sql a view não tem isto
+      midiaPath: r.midia_path ?? null,
+      midiaSegundos: r.midia_segundos ?? null,
+      midiaStatus: r.midia_status ?? null,
+      midiaNome: r.midia_nome ?? null,
+    };
+  }
+
+  async contarNaoLidasChat(): Promise<number> {
+    const { data, error } = await supabase.from('chat_conversas').select('nao_lidas').gt('nao_lidas', 0);
+    if (error) throw new Error(error.message);
+    return (data ?? []).reduce((soma, r) => soma + r.nao_lidas, 0);
+  }
+
+  // Erro das funções chat_* já vem em português, pronto pra mostrar —
+  // mas o supabase-js devolve um objeto comum, não um Error.
+  private async rpcChat(funcao: string, params: Record<string, unknown>): Promise<void> {
+    const { error } = await supabase.rpc(funcao, params);
+    if (error) throw new Error(error.message);
+  }
+
+  async enviarTextoChat(conversaId: string, texto: string): Promise<void> {
+    await this.rpcChat('chat_enviar_texto', { p_conversa: Number(conversaId), p_texto: texto });
+  }
+
+  async novoCaminhoMidiaChat(extensao: string): Promise<string> {
+    const { data: sessao } = await supabase.auth.getSession();
+    const uid = sessao.session?.user.id;
+    if (!uid) throw new Error('Sua sessão expirou. Entre de novo no app.');
+
+    // a pasta com o próprio id é exigida pela policy do Storage
+    return `enviadas/${uid}/${Date.now()}-${Math.round(Math.random() * 1e6)}.${extensao}`;
+  }
+
+  async enviarMidiaChat(conversaId: string, path: string, input: EnviarMidiaChatInput): Promise<void> {
+    const arrayBuffer = await lerFotoComoArrayBuffer(input.uri);
+    const { error } = await supabase.storage
+      .from('chat')
+      .upload(path, arrayBuffer, { contentType: input.mime, cacheControl: '3600' });
+    // "já existe" = nova tentativa de um upload que tinha completado
+    const jaExiste = error && (String((error as any).statusCode) === '409' || /already exists/i.test(error.message));
+    if (error && !jaExiste) throw new Error(`Não foi possível subir o arquivo: ${error.message}`);
+
+    await this.rpcChat('chat_enviar_midia', {
+      p_conversa: Number(conversaId),
+      p_path: path,
+      p_texto: input.texto || null,
+      p_segundos: input.segundos ?? null,
+      p_nome: input.nome ?? null,
+    });
+  }
+
+  async getUrlsMidiaChat(paths: string[]): Promise<Record<string, string>> {
+    const { data, error } = await supabase.storage.from('chat').createSignedUrls(paths, 60 * 60);
+    if (error) throw new Error(error.message);
+    const urls: Record<string, string> = {};
+    for (const item of data ?? []) {
+      if (item.path && item.signedUrl && !item.error) urls[item.path] = item.signedUrl;
+    }
+    return urls;
+  }
+
+  async baixarMidiaDeNovoChat(mensagemId: string): Promise<void> {
+    await this.rpcChat('chat_baixar_de_novo', { p_mensagem: Number(mensagemId) });
+  }
+
+  async reenviarMensagemChat(mensagemId: string): Promise<void> {
+    await this.rpcChat('chat_reenviar', { p_mensagem: Number(mensagemId) });
+  }
+
+  async marcarLidaChat(conversaId: string, registrarAcesso: boolean): Promise<void> {
+    await this.rpcChat('chat_marcar_lida', { p_conversa: Number(conversaId), p_registrar_acesso: registrarAcesso });
+  }
+
+  async assumirConversaChat(conversaId: string): Promise<void> {
+    await this.rpcChat('chat_assumir', { p_conversa: Number(conversaId) });
+  }
+
+  async liberarConversaChat(conversaId: string): Promise<void> {
+    await this.rpcChat('chat_liberar', { p_conversa: Number(conversaId) });
+  }
+
+  async resolverConversaChat(conversaId: string): Promise<void> {
+    await this.rpcChat('chat_resolver', { p_conversa: Number(conversaId) });
+  }
+
+  async vincularClienteChat(conversaId: string, codigoCliente: number | null): Promise<void> {
+    await this.rpcChat('chat_vincular_cliente', { p_conversa: Number(conversaId), p_codigo_cliente: codigoCliente });
+  }
+
+  assinarChat(aoMudar: (mudanca: MudancaChat) => void): () => void {
+    let jaConectou = false;
+    // nome único: dois canais com o mesmo tópico se derrubam (logout e
+    // login seguidos, por exemplo).
+    const canal = supabase
+      .channel(`chat-${Date.now()}-${Math.round(Math.random() * 1e6)}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_conversas' }, (e: any) => {
+        const id = e.new?.id ?? e.old?.id;
+        aoMudar(id == null ? { tipo: 'tudo' } : { tipo: 'conversa', id: String(id), removida: e.eventType === 'DELETE' });
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_mensagens' }, (e: any) => {
+        const id = e.new?.id ?? e.old?.id;
+        if (id == null) {
+          aoMudar({ tipo: 'tudo' });
+          return;
+        }
+        const conversaId = e.new?.conversa_id;
+        aoMudar({
+          tipo: 'mensagem',
+          id: String(id),
+          conversaId: conversaId != null ? String(conversaId) : null,
+          removida: e.eventType === 'DELETE',
+        });
+      })
+      .subscribe((situacao) => {
+        if (situacao !== 'SUBSCRIBED') return;
+        // a primeira conexão não perdeu nada; as seguintes podem ter perdido
+        if (jaConectou) aoMudar({ tipo: 'tudo' });
+        jaConectou = true;
+      });
+    return () => {
+      supabase.removeChannel(canal);
+    };
   }
 
   async gerarSugestaoCompras(_profile: Profile, params: ParametrosCompra): Promise<SugestaoCompra[]> {

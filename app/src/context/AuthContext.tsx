@@ -1,5 +1,8 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { repository } from '../data';
+import { limparCacheImagens } from '../lib/cacheImagens';
+import { limparEnvios } from '../lib/enviosChat';
+import { limparLinksMidia } from '../lib/midiaChat';
 import { obterPushToken } from '../lib/notifications';
 import { withTimeout } from '../lib/timeout';
 import { Profile } from '../types/domain';
@@ -68,6 +71,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = async () => {
     await repository.logout();
+    // fotos e áudios do chat não ficam pro próximo usuário do aparelho
+    limparLinksMidia();
+    limparEnvios();
+    limparCacheImagens().catch(() => {});
     setProfile(null);
   };
 

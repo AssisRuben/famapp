@@ -1081,6 +1081,141 @@ export interface SalvarPendenciaInput {
 }
 
 // ============================================================
+// CHAT WHATSAPP (30/11/2026) — atendimento pelo WhatsApp da loja dentro
+// do app (Evolution API via n8n). Só responde: conversa nasce de
+// mensagem do cliente e o envio fecha depois de um prazo (regra no
+// banco, ver supabase/migracao_chat_whatsapp.sql). Mídia: supabase/migracao_chat_midia.sql.
+// ============================================================
+export interface ConversaChat {
+  id: string;
+  telefone: string | null;
+  nomeWhatsapp: string | null;
+  codigoCliente: number | null;
+  nomeCliente: string | null;
+  // só etiqueta de quem está atendendo (todos veem tudo); null = na fila
+  responsavelId: string | null;
+  nomeResponsavel: string | null;
+  situacao: 'aberta' | 'resolvida';
+  ultimaMsgEm: string | null;
+  ultimaMsgTexto: string | null;
+  ultimaMsgDirecao: 'recebida' | 'enviada' | null;
+  naoLidas: number;
+  podeResponder: boolean;
+  responderAte: string | null;
+  // primeira mensagem do cliente ainda sem resposta
+  esperandoDesde: string | null;
+  // minutos de espera com a loja aberta
+  esperaMin: number | null;
+  // passou do limite (5 min) e a loja está aberta
+  atrasada: boolean;
+  // contato pessoal/fornecedor: sem alerta e fora das métricas
+  naoAtendimento: boolean;
+}
+
+export type TipoMensagemChat =
+  | 'texto'
+  | 'imagem'
+  | 'audio'
+  | 'video'
+  | 'documento'
+  | 'figurinha'
+  | 'localizacao'
+  | 'contato'
+  | 'outro';
+
+export type StatusMensagemChat =
+  | 'recebida'
+  | 'pendente'
+  | 'enviando'
+  | 'enviada'
+  | 'entregue'
+  | 'lida'
+  | 'falhou';
+
+export interface MensagemChat {
+  id: string;
+  direcao: 'recebida' | 'enviada';
+  tipo: TipoMensagemChat;
+  texto: string | null;
+  status: StatusMensagemChat;
+  erro: string | null;
+  nomeAutor: string | null;
+  criadoEm: string;
+  // caminho no bucket privado "chat"; só abre por link temporário
+  midiaPath: string | null;
+  midiaSegundos: number | null;
+  // null = sem mídia (ou mídia que o app não busca)
+  // 'apagada' = passou do prazo de guarda (90 dias)
+  midiaStatus: 'pendente' | 'baixando' | 'repetir' | 'pronta' | 'falhou' | 'apagada' | null;
+  midiaNome: string | null;
+}
+
+export interface EnviarMidiaChatInput {
+  uri: string;
+  mime: string;
+  // define o tipo da mensagem no banco (só os da lista de lá passam)
+  extensao: string;
+  texto?: string;
+  segundos?: number;
+  nome?: string | null;
+}
+
+// Uma linha de chat_performance (supabase/migracao_chat_performance.sql).
+// Tempos em minutos com a loja aberta; null = sem dado no período.
+export interface LinhaPerformanceChat {
+  chave: string;
+  tipo: 'pessoa' | 'celular' | 'loja';
+  nome: string;
+  respostas: number;
+  noPrazo: number;
+  primeiraMediana: number | null;
+  tempoMedio: number | null;
+  maiorEspera: number | null;
+  aposAlerta: number | null;
+  alertas: number;
+  alertasFila: number;
+  viraramDia: number;
+  mensagens: number;
+  audios: number;
+  fotos: number;
+  documentos: number;
+  falhas: number;
+  conversas: number;
+  conversasVinculadas: number;
+  // clientes do cadastro (distintos)
+  clientes: number;
+  assumidas: number;
+  resolvidas: number;
+  reabertas: number;
+  compraram: number;
+  valor: number;
+  margem: number;
+}
+
+export interface PerformanceChat {
+  limiteMin: number;
+  gravandoDesde: string | null;
+  // gestor: todos; vendedor: só a própria e a da loja
+  linhas: LinhaPerformanceChat[];
+  // mensagens recebidas por hora do dia (0 a 23)
+  horas: number[];
+}
+
+// O que o Realtime avisou. 'tudo' = reconectou (pode ter perdido eventos).
+export type MudancaChat =
+  | { tipo: 'tudo' }
+  | { tipo: 'conversa'; id: string; removida: boolean }
+  // conversaId null: exclusão só traz o id da linha
+  | { tipo: 'mensagem'; id: string; conversaId: string | null; removida: boolean };
+
+export interface StatusChat {
+  // false = chat_config.instancia ainda não preenchida
+  configurado: boolean;
+  // estado da instância na Evolution: 'open' = conectada
+  conexao: string;
+}
+
+// ============================================================
 // COMPRAS (Dose Certa) — lista de compras sugerida por
 // demanda/estoque. Estratégia "estoque de segurança": calcula a
 // demanda média diária a partir da venda recente (mesma janela usada

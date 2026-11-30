@@ -1,0 +1,137 @@
+{
+  "name": "Chat WhatsApp - Alertas (mensagem sem resposta)",
+  "nodes": [
+    {
+      "id": "nota",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -340,
+        120
+      ],
+      "parameters": {
+        "width": 760,
+        "height": 260,
+        "content": "## Chat WhatsApp - alerta de mensagem nao respondida\n\nA cada 1 min: quem passou de `chat_config.alerta_min` (5) minutos sem resposta, com a loja aberta, gera 1 push por espera. Pre-requisito: `supabase/migracao_chat_alertas.sql`.\n\n**Credencial:** \"Supabase Postgres\".\n\n- Vai pro responsavel; se estiver na fila (ou ele nao tiver aparelho com push), pra todos os vendedores.\n- Varios clientes = um push so por aparelho. Sem texto da mensagem (LGPD).\n- Horario da loja: tabela `chat_horario`; feriados: `chat_dias_fechados`."
+      }
+    },
+    {
+      "id": "agenda",
+      "name": "A cada 1 minuto",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -320,
+        460
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "buscar",
+      "name": "Esperas sem resposta",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        0,
+        460
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select chat_alertas_espera() as r;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "id": "separar",
+      "name": "Um push por aparelho",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        460
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const pushes = $input.first().json.r?.pushes ?? [];\nreturn pushes.map((p) => ({ json: p }));"
+      }
+    },
+    {
+      "id": "push",
+      "name": "Enviar push (Expo)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        520,
+        460
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "https://exp.host/--/api/v2/push/send",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ to: $json.to, title: $json.title, body: $json.body, sound: 'default', priority: 'high' }) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "A cada 1 minuto": {
+      "main": [
+        [
+          {
+            "node": "Esperas sem resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Esperas sem resposta": {
+      "main": [
+        [
+          {
+            "node": "Um push por aparelho",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Um push por aparelho": {
+      "main": [
+        [
+          {
+            "node": "Enviar push (Expo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all"
+  },
+  "pinData": {}
+}

@@ -24,6 +24,10 @@ import { VendasComplementaresScreen } from '../screens/VendasComplementaresScree
 import { ProdutoEmFaltaScreen } from '../screens/ProdutoEmFaltaScreen';
 import { PrecificacaoScreen } from '../screens/PrecificacaoScreen';
 import { PendenciasScreen } from '../screens/PendenciasScreen';
+import { ChatScreen } from '../screens/ChatScreen';
+import { useChatNaoLidas } from '../lib/chatNaoLidas';
+import { useEsperasAtrasadas } from '../lib/chatEsperas';
+import { AvisoEspera } from '../components/AvisoEspera';
 import { CarteiraClientesScreen } from '../screens/CarteiraClientesScreen';
 import { RelatorioMensalScreen } from '../screens/RelatorioMensalScreen';
 import { SideDrawer } from '../components/SideDrawer';
@@ -87,6 +91,8 @@ function AppTabs() {
   const ehGestor = profile?.role === 'gestor';
   const [menuAberto, setMenuAberto] = useState(false);
   const insets = useSafeAreaInsets();
+  const naoLidasChat = useChatNaoLidas();
+  const { atrasadas, dispensar } = useEsperasAtrasadas(profile);
 
   const irPara = (rota: string) => {
     setMenuAberto(false);
@@ -94,6 +100,11 @@ function AppTabs() {
   };
 
   const itensDrawer = [
+    {
+      label: naoLidasChat > 0 ? `Chat WhatsApp (${naoLidasChat})` : 'Chat WhatsApp',
+      emoji: '💬',
+      onPress: () => irPara('Chat'),
+    },
     { label: ehGestor ? 'Check list' : 'Meta', emoji: ehGestor ? '✅' : '🎯', onPress: () => irPara('Meta') },
     { label: 'Produto em falta', emoji: '📦', onPress: () => irPara('ProdutoEmFalta') },
     { label: 'Pendências', emoji: '🗒️', onPress: () => irPara('Pendencias') },
@@ -183,6 +194,7 @@ function AppTabs() {
           component={MenuPlaceholder}
           options={{
             title: 'Menu',
+            tabBarBadge: naoLidasChat > 0 ? (naoLidasChat > 99 ? '99+' : naoLidasChat) : undefined,
             tabBarIcon: ({ focused }) => <TabIconMenu focused={focused} />,
           }}
           listeners={{
@@ -216,6 +228,15 @@ function AppTabs() {
           options={{
             title: 'Pendências',
             tabBarIcon: ({ focused }) => <TabIcon emoji="🗒️" focused={focused} />,
+            ...abaOculta(true),
+          }}
+        />
+        <Tab.Screen
+          name="Chat"
+          component={ChatScreen}
+          options={{
+            title: 'Chat WhatsApp',
+            tabBarIcon: ({ focused }) => <TabIcon emoji="💬" focused={focused} />,
             ...abaOculta(true),
           }}
         />
@@ -302,6 +323,17 @@ function AppTabs() {
         />
       </Tab.Navigator>
 
+      <AvisoEspera
+        atrasadas={atrasadas}
+        topo={insets.top}
+        aoAbrir={(c) => {
+          setMenuAberto(false);
+          dispensar();
+          // quando: reabre a mesma conversa num segundo aviso
+          (navigationRef.navigate as any)('Chat', { conversaId: c.id, quando: Date.now() });
+        }}
+        aoDispensar={dispensar}
+      />
       <SideDrawer visible={menuAberto} onClose={() => setMenuAberto(false)} items={itensDrawer} />
     </>
   );

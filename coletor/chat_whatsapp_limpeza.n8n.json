@@ -1,0 +1,178 @@
+{
+  "name": "Chat WhatsApp - Limpeza (arquivos com mais de 90 dias)",
+  "nodes": [
+    {
+      "id": "nota",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -340,
+        120
+      ],
+      "parameters": {
+        "width": 760,
+        "height": 260,
+        "content": "## Chat WhatsApp - limpeza diaria (3:30)\n\nApaga do bucket privado \"chat\" os arquivos com mais de `chat_config.dias_midia` (90) dias. A mensagem e a legenda ficam. NAO tem volta.\n\nPre-requisito: `supabase/migracao_chat_limpeza.sql`.\n\n**Credenciais:** \"Supabase Postgres\" (2 nos) e \"Supabase account\" (a mesma do Storage, service_role).\n\nSo marca como apagado o que realmente saiu do Storage. Ate 500 por noite."
+      }
+    },
+    {
+      "id": "agenda",
+      "name": "Todo dia às 3:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -320,
+        460
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 3,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "buscar",
+      "name": "Arquivos vencidos",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        -60,
+        460
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select chat_midias_vencidas() as r;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "id": "tem",
+      "name": "Só se houver",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        180,
+        460
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Trava: so caminhos das duas pastas do chat.\nconst paths = ($input.first().json.r?.paths ?? []).filter((p) => /^(enviadas|recebidas)\\//.test(p));\nreturn paths.length ? [{ json: { paths } }] : [];"
+      }
+    },
+    {
+      "id": "apagar",
+      "name": "Apagar do Storage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        420,
+        460
+      ],
+      "parameters": {
+        "method": "DELETE",
+        "url": "https://ggzuchqfepjbsyadfcnk.supabase.co/storage/v1/object/chat",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ prefixes: $json.paths }) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "KxlDsVWIz3xJLbqL",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "id": "confirmar",
+      "name": "Marcar como apagadas",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        660,
+        460
+      ],
+      "executeOnce": true,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select chat_confirmar_apagadas() as n;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Todo dia às 3:30": {
+      "main": [
+        [
+          {
+            "node": "Arquivos vencidos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Arquivos vencidos": {
+      "main": [
+        [
+          {
+            "node": "Só se houver",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Só se houver": {
+      "main": [
+        [
+          {
+            "node": "Apagar do Storage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apagar do Storage": {
+      "main": [
+        [
+          {
+            "node": "Marcar como apagadas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all"
+  },
+  "pinData": {}
+}

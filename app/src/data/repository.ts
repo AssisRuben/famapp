@@ -37,6 +37,12 @@ import {
   OfertaComplementarDia,
   ParametrosCompra,
   PedidoPendenteCompra,
+  ConversaChat,
+  EnviarMidiaChatInput,
+  MensagemChat,
+  MudancaChat,
+  PerformanceChat,
+  StatusChat,
   Pendencia,
   Profile,
   ProdutoCatalogo,
@@ -319,6 +325,43 @@ export interface DataRepository {
   getPendencias(profile: Profile): Promise<Pendencia[]>;
   salvarPendencia(input: SalvarPendenciaInput): Promise<void>;
   darBaixaPendencia(id: string): Promise<void>;
+
+  // Chat WhatsApp — todos veem e atendem tudo (responsável é só
+  // etiqueta); o banco decide se ainda dá pra responder.
+  getStatusChat(): Promise<StatusChat>;
+  // sem ids = todas (até 300); com ids = só as que mudaram
+  getConversasChat(ids?: string[]): Promise<ConversaChat[]>;
+  // Da mais ANTIGA pra mais nova; limite conta a partir do fim.
+  getMensagensChat(conversaId: string, limite: number): Promise<MensagemChat[]>;
+  getMensagensChatPorId(conversaId: string, ids: string[]): Promise<MensagemChat[]>;
+  contarNaoLidasChat(): Promise<number>;
+  enviarTextoChat(conversaId: string, texto: string): Promise<void>;
+  // Voz, foto (JPG/PNG) e PDF: sobe pro bucket privado e põe na fila.
+  // Repetir com o MESMO path é seguro: não manda em dobro.
+  novoCaminhoMidiaChat(extensao: string): Promise<string>;
+  enviarMidiaChat(conversaId: string, path: string, input: EnviarMidiaChatInput): Promise<void>;
+  // Links temporários (1 h), num pedido só. Arquivo sem link fica de fora.
+  getUrlsMidiaChat(paths: string[]): Promise<Record<string, string>>;
+  baixarMidiaDeNovoChat(mensagemId: string): Promise<void>;
+  reenviarMensagemChat(mensagemId: string): Promise<void>;
+  // registrarAcesso: true só quando a pessoa ABRE a conversa (LGPD)
+  marcarLidaChat(conversaId: string, registrarAcesso: boolean): Promise<void>;
+  assumirConversaChat(conversaId: string): Promise<void>;
+  liberarConversaChat(conversaId: string): Promise<void>;
+  resolverConversaChat(conversaId: string): Promise<void>;
+  // Clientes sem resposta além do limite (supabase/migracao_chat_alertas.sql).
+  getAtrasadasChat(): Promise<ConversaChat[]>;
+  marcarAtendimentoChat(conversaId: string, atendimento: boolean): Promise<void>;
+  // Todos que estão sem resposta agora, do que espera há mais tempo.
+  getEsperandoChat(): Promise<ConversaChat[]>;
+  // "Estou em atendimento": recebe os alertas da fila até a loja fechar.
+  getPlantaoChat(): Promise<boolean>;
+  definirPlantaoChat(ativo: boolean): Promise<void>;
+  getPerformanceChat(dataInicio: string, dataFim: string): Promise<PerformanceChat>;
+  // codigoCliente null = desvincular
+  vincularClienteChat(conversaId: string, codigoCliente: number | null): Promise<void>;
+  // Avisa O QUE mudou em conversa/mensagem; devolve o "parar".
+  assinarChat(aoMudar: (mudanca: MudancaChat) => void): () => void;
 
   // Compras (Dose Certa) — gestor-only na UI. Fornecedor sugerido e
   // fator de compra vêm da compra mais recente de cada produto

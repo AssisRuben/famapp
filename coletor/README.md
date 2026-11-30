@@ -613,3 +613,132 @@ no treinamento em vez de tema aleatório.
 | dia 15 | Organização de fila e prioridade | Boas práticas pra triar quem está com pressa/mal-estar/receita simples vs. atendimento mais demorado. |
 | dia 16 | Sigilo e discrição | Como tratar assuntos sensíveis (teste de gravidez, DSTs, saúde mental) com discrição no balcão. |
 | dia 17 | Meta e indicadores de verdade | Explique os 3 números que a farmácia acompanha e por que eles importam: itens por atendimento (venda casada), % de venda com cliente identificado (cadastro) e mix de controlado/uso contínuo (ticket) — não é cobrança, é o que separa quem vende mais de quem vende menos, com dado real da própria equipe. |
+
+## Chat WhatsApp no app (30/11/2026) — etapa 1: texto
+
+Arquivos: `supabase/migracao_chat_whatsapp.sql`, `chat_whatsapp_receber.n8n.json`,
+`chat_whatsapp_enviar.n8n.json` e, no app, `ChatScreen`.
+
+Regra: só se responde. A conversa nasce de mensagem do cliente e o envio fecha
+`chat_config.dias_resposta` dias (30) depois da última mensagem dele. Quem
+garante é o banco, não a tela. Todos veem e atendem todas as conversas; o
+responsável é só etiqueta.
+
+### Instalação, nesta ordem
+
+1. **Instância:** "Assis Rubens" (decisão do usuário, 30/11/2026), conectada.
+   É a mesma dos relatórios em grupo — grupos não entram no chat. Servidor
+   atual: Evolution 2.3.8 (v2, formato usado nos workflows).
+2. **Migração:** rodar `supabase/migracao_chat_whatsapp.sql` no SQL Editor.
+3. **n8n:** criar a credencial Header Auth `Chat Webhook Secret` (Name
+   `x-chat-secret`, Value = segredo longo e aleatório), importar os dois
+   workflows e reapontar as credenciais. A chave em `Header Auth Evolution`
+   precisa ter acesso à instância "Assis Rubens". Ativar os dois.
+4. **Configuração**, no SQL Editor (nunca no repo). A instância já vem
+   preenchida pela migração; faltam o endereço e o segredo do n8n:
+
+   ```sql
+   update chat_segredos set
+     n8n_url = 'https://automacao-n8n.xwew8a.easypanel.host/webhook/chat-whatsapp-enviar',
+     n8n_segredo = 'O_MESMO_SEGREDO';
+   ```
+
+5. **Webhook da Evolution.** Antes, consultar `GET /webhook/find/Assis%20Rubens`
+   (header `apikey`): a Evolution guarda um webhook por instância e o `set`
+   SUBSTITUI o atual. Se já houver um em uso, parar e decidir como repassar os
+   eventos aos dois. Se não houver: `POST /webhook/set/Assis%20Rubens`, com o
+   header `apikey`:
+
+   ```json
+   {
+     "webhook": {
+       "enabled": true,
+       "url": "https://automacao-n8n.xwew8a.easypanel.host/webhook/chat-whatsapp-receber",
+       "headers": { "x-chat-secret": "O_MESMO_SEGREDO" },
+       "byEvents": false,
+       "base64": false,
+       "events": ["MESSAGES_UPSERT", "MESSAGES_UPDATE", "CONNECTION_UPDATE"]
+     }
+   }
+   ```
+
+   Na Evolution entra SÓ o endereço "receber"; o "enviar" é chamado pelo
+   Supabase (passo 4). Usar `/webhook/`, nunca `/webhook-test/` (só vale com
+   "Listen for test event" aberto). Se a tela da Evolution não tiver campo de
+   headers, configurar pela API: sem o `x-chat-secret` o n8n recusa (403).
+
+   Alternativa sem manusear a chave: importar `chat_whatsapp_ligar_webhook.n8n.json`
+   e executar à mão. Ele usa a credencial "Evolution Assis", para se já houver outro webhook
+   em uso e mostra o resultado no nó `Resumo`. Não publicar.
+
+6. **Teste:** mandar "oi" de outro celular → aparece na Fila → responder pelo
+   app → conferir os tiques até "lida".
+7. **Publicar** o app (site + OTA). Não precisa de APK novo nesta etapa.
+
+### Etapa 2: voz, foto e arquivos (30/11/2026)
+
+Envia voz, foto (JPG/PNG) e PDF; abre voz, foto, vídeo, documento e figurinha
+recebidos. Até 16 MB por arquivo, no bucket privado `chat`.
+
+1. Rodar `supabase/migracao_chat_midia.sql` (depois dela, não rodar mais a
+   `migracao_chat_whatsapp.sql`: ela mesma recusa).
+2. n8n: importar `chat_whatsapp_midia.n8n.json` (baixa o que chega) e
+   `chat_whatsapp_enviar.n8n.json` (despublicar e apagar o "Enviar" antigo
+   antes), conferir as credenciais e publicar os dois. O "Receber" e o webhook
+   da Evolution não mudam. Se o "Enviar" em uso já for o da etapa 2, basta
+   apagar nele o nó `Reivindicar mídias`.
+   - `Supabase account` (tipo Supabase API) precisa ser do projeto
+     `ggzuchqfepjbsyadfcnk` e usar a chave `service_role`.
+3. Site: só publicar. Celular: voz e PDF exigem APK novo (`expo-audio`,
+   `expo-document-picker`, `expo-image`, `expo-image-manipulator`); no APK antigo esses botões não aparecem e o resto
+   funciona por OTA.
+
+Voz do Android é gravada em AAC ADTS de propósito (ver `app/src/lib/audioChat.ts`).
+Se o recebido ficar "não pôde ser carregado", ver a resposta do nó `Baixar da
+Evolution`: o erro `reading 'ephemeralMessage'` sugere que a Evolution não achou a
+mensagem guardada (conferir `DATABASE_SAVE_DATA_NEW_MESSAGE=true` nela).
+Arquivos com mais de 90 dias são apagados à noite (`migracao_chat_limpeza.sql` +
+`chat_whatsapp_limpeza.n8n.json`); a mensagem fica.
+
+Carregamento (otimizado 30/11/2026): links temporários pedidos em lote e
+reaproveitados por 50 min (`lib/midiaChat.ts`); tempo real busca só a linha que
+mudou; envio aparece na hora e não duplica em nova tentativa
+(`lib/enviosChat.ts`); foto reduzida para 1600 px; no Android, cache em disco
+pelo caminho do arquivo (apagado no logout e a cada 7 dias). O `cache-control`
+no nó `Guardar no Storage` é necessário: sem ele o Supabase assume `no-cache`.
+
+### Alerta de mensagem não respondida (30/11/2026)
+
+Aos 5 minutos sem resposta (`chat_config.alerta_min`), com a loja aberta:
+push (responsável ou, na fila, quem está "em atendimento"; se ninguém ligou,
+todos os vendedores; gestor aos 10 min) e faixa vermelha + som no app.
+
+1. Rodar `supabase/migracao_chat_alertas.sql`.
+2. Rodar `supabase/migracao_chat_performance.sql`: horário 7:30-22h (domingo até
+   21h), gestor aos 10 min e "Estou em atendimento". Feriados: `chat_dias_fechados`.
+3. Importar `chat_whatsapp_alertas.n8n.json`, conferir `Supabase Postgres` e publicar.
+
+Resolver ou responder para o relógio; figurinha sozinha não inicia; envio que
+falhou não conta como resposta. `chat_esperas` e `chat_eventos` guardam o
+histórico para a aba de performance.
+
+### Performance no WhatsApp (30/11/2026)
+
+Fica dentro do Relatório mensal (`ChatPerformance`), abaixo do que já existia;
+dados de `chat_performance()`. O resumo das 22:20 usa `chat_resumo_dia(dia)`: no
+workflow "Performance do dia", a consulta ganha a coluna `resumo_whatsapp` e o nó
+"Montar mensagem" anexa o texto no fim.
+
+`supabase/migracao_relatorio_mensal_tempo.sql` dá mais tempo ao cálculo do mês
+(erro ocasional do Relatório mensal). Vendedor não chama mais as métricas do
+gestor: no Relatório mensal, vê só o próprio WhatsApp e o da loja.
+
+### Se algo não funcionar
+
+- Não chega: workflow "Receber" ativo? `chat_config.instancia` idêntica ao nome
+  na Evolution (maiúsculas e espaços contam)? O segredo é o mesmo nos dois lados?
+- Não sai na hora, mas sai em até 1 min: conferir `chat_segredos` e
+  `select * from net._http_response order by created desc limit 5;`
+- Erro no balão: o texto vem do nó "Interpretar resposta" do workflow "Enviar".
+- Execuções com sucesso não ficam no histórico do n8n (LGPD). Para depurar,
+  ligar temporariamente em Settings do workflow.

@@ -1,0 +1,356 @@
+{
+  "name": "Chat WhatsApp - Ligar webhook na Evolution (uso unico)",
+  "nodes": [
+    {
+      "id": "nota",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -340,
+        100
+      ],
+      "parameters": {
+        "width": 860,
+        "height": 300,
+        "content": "## Chat WhatsApp - ligar o webhook (uso unico, manual)\n\nCadastra na Evolution o webhook do workflow \"Receber\" usando a credencial \"Evolution Assis\", a mesma dos relatorios. O segredo vem de `chat_segredos` (Supabase).\n\n1. Testa o \"Receber\" com o segredo do banco.\n2. Consulta o webhook atual da instancia. **Se houver OUTRO em uso, para sem alterar nada** e mostra a URL.\n3. Cadastra e confere o que ficou gravado.\n\nO resultado esta no ultimo no (`Resumo`), que nao mostra o segredo. Os nos `Ler configuracao`, `Ligar webhook` e `Conferir` mostram: nao tirar print deles. Nao publicar este workflow; pode apagar depois."
+      }
+    },
+    {
+      "id": "manual",
+      "name": "Executar",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -320,
+        460
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "config",
+      "name": "Ler configuração",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        -80,
+        460
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select c.instancia, s.n8n_segredo from chat_config c, chat_segredos s where c.id = 1 and s.id = 1;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "id": "validar",
+      "name": "Configuração preenchida?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        140,
+        460
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const c = $input.first().json;\nif (!c.instancia) throw new Error('Nada foi alterado: falta a instância em chat_config.');\nif (!c.n8n_segredo || c.n8n_segredo === 'COLE_O_SEGREDO') throw new Error('Nada foi alterado: preencha n8n_segredo em chat_segredos no Supabase.');\nreturn [{ json: { ok: true } }];"
+      }
+    },
+    {
+      "id": "testar",
+      "name": "Testar o Receber",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        360,
+        460
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://automacao-n8n.xwew8a.easypanel.host/webhook/chat-whatsapp-receber",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-chat-secret",
+              "value": "={{ $('Ler configuração').first().json.n8n_segredo }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"event\":\"teste\"}",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "checar",
+      "name": "Receber respondeu?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        580,
+        460
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const http = Number($input.first().json.statusCode ?? 0);\nconst motivo = {\n  401: 'o segredo em chat_segredos é diferente do da credencial \"Chat Webhook Secret\".',\n  403: 'o segredo em chat_segredos é diferente do da credencial \"Chat Webhook Secret\".',\n  404: 'o workflow Receber não está publicado.',\n  500: 'o workflow Receber falhou ao gravar no banco.',\n};\nif (http !== 200) throw new Error('Nada foi alterado na Evolution: ' + (motivo[http] ?? 'o webhook Receber respondeu HTTP ' + http + '.'));\nreturn [{ json: { ok: true } }];"
+      }
+    },
+    {
+      "id": "consultar",
+      "name": "Webhook atual",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        800,
+        460
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://automacao-evolution-api.xwew8a.easypanel.host/webhook/find/{{ encodeURIComponent($('Ler configuração').first().json.instancia) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "evolutionApi",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "evolutionApi": {
+          "id": "4KHj6VZl0o9j7a3Y",
+          "name": "Evolution Assis"
+        }
+      }
+    },
+    {
+      "id": "decidir",
+      "name": "Pode ligar?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1020,
+        460
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "function corpo(r) {\n  const t = r.data ?? r.body;\n  if (t && typeof t === 'object') return t;\n  try { return JSON.parse(t) ?? {}; } catch { return {}; }\n}\nconst r = $input.first().json ?? {};\nconst http = Number(r.statusCode ?? 0);\n// So 200 (ou 404 = sem webhook cadastrado) permite seguir: erro de rede\n// ou de chave nao pode ser confundido com \"nao tem webhook\".\nif (http !== 200 && http !== 404) throw new Error('Nada foi alterado: a Evolution respondeu HTTP ' + http + ' ao consultar o webhook atual.' + (http === 401 ? ' A chave da credencial usada no nó \"Webhook atual\" não vale.' : ''));\nconst w = corpo(r).webhook ?? corpo(r);\nconst url = String(w.url ?? '');\nconst ativo = w.enabled !== false;\nif (url && ativo && !/\\/webhook(-test)?\\/chat-whatsapp-receber\\/?$/.test(url)) {\n  throw new Error('Nada foi alterado: a instância já usa outro webhook: ' + url);\n}\nreturn [{ json: { url_anterior: url || null } }];"
+      }
+    },
+    {
+      "id": "ligar",
+      "name": "Ligar webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1240,
+        460
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://automacao-evolution-api.xwew8a.easypanel.host/webhook/set/{{ encodeURIComponent($('Ler configuração').first().json.instancia) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "evolutionApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ webhook: { enabled: true, url: 'https://automacao-n8n.xwew8a.easypanel.host/webhook/chat-whatsapp-receber', headers: { 'x-chat-secret': $('Ler configuração').first().json.n8n_segredo }, byEvents: false, base64: false, events: ['MESSAGES_UPSERT', 'MESSAGES_UPDATE', 'CONNECTION_UPDATE'] } }) }}",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "evolutionApi": {
+          "id": "4KHj6VZl0o9j7a3Y",
+          "name": "Evolution Assis"
+        }
+      }
+    },
+    {
+      "id": "conferir",
+      "name": "Conferir",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1460,
+        460
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://automacao-evolution-api.xwew8a.easypanel.host/webhook/find/{{ encodeURIComponent($('Ler configuração').first().json.instancia) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "evolutionApi",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "evolutionApi": {
+          "id": "4KHj6VZl0o9j7a3Y",
+          "name": "Evolution Assis"
+        }
+      }
+    },
+    {
+      "id": "resumo",
+      "name": "Resumo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        460
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "function corpo(r) {\n  const t = r.data ?? r.body;\n  if (t && typeof t === 'object') return t;\n  try { return JSON.parse(t) ?? {}; } catch { return {}; }\n}\nconst r = $input.first().json ?? {};\nconst http = Number(r.statusCode ?? 0);\nconst w = corpo(r).webhook ?? corpo(r);\nconst segredo = $('Ler configuração').first().json.n8n_segredo;\nconst cab = w.headers ?? {};\nconst saida = {\n  ligado: http === 200 && w.enabled === true && w.url === 'https://automacao-n8n.xwew8a.easypanel.host/webhook/chat-whatsapp-receber' && (w.events ?? []).includes('MESSAGES_UPSERT')\n    && cab['x-chat-secret'] === segredo && (w.webhookByEvents ?? w.byEvents) !== true,\n  http_gravacao: Number($('Ligar webhook').first().json.statusCode ?? 0),\n  http_conferencia: http,\n  url: w.url ?? null,\n  ativo: w.enabled ?? null,\n  eventos: (w.events ?? []).join(', '),\n  segredo_gravado: cab['x-chat-secret'] === segredo,\n  url_anterior: $('Pode ligar?').first().json.url_anterior,\n};\nreturn [{ json: saida }];"
+      }
+    }
+  ],
+  "connections": {
+    "Executar": {
+      "main": [
+        [
+          {
+            "node": "Ler configuração",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler configuração": {
+      "main": [
+        [
+          {
+            "node": "Configuração preenchida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuração preenchida?": {
+      "main": [
+        [
+          {
+            "node": "Testar o Receber",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Testar o Receber": {
+      "main": [
+        [
+          {
+            "node": "Receber respondeu?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Receber respondeu?": {
+      "main": [
+        [
+          {
+            "node": "Webhook atual",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook atual": {
+      "main": [
+        [
+          {
+            "node": "Pode ligar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pode ligar?": {
+      "main": [
+        [
+          {
+            "node": "Ligar webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ligar webhook": {
+      "main": [
+        [
+          {
+            "node": "Conferir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conferir": {
+      "main": [
+        [
+          {
+            "node": "Resumo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "saveManualExecutions": false,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none"
+  },
+  "pinData": {}
+}

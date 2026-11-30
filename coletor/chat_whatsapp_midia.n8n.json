@@ -1,0 +1,418 @@
+{
+  "name": "Chat WhatsApp - Midia (Evolution -> Storage)",
+  "nodes": [
+    {
+      "id": "nota",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -340,
+        480
+      ],
+      "parameters": {
+        "width": 860,
+        "height": 340,
+        "content": "## Chat WhatsApp - midia (baixar o que chega)\n\nVoz, foto, video, documento e figurinha: baixa da Evolution, guarda no bucket privado \"chat\" (ate 16 MB) e o app mostra. Pre-requisito: `supabase/migracao_chat_midia.sql`.\n\n**Credenciais:** \"Supabase Postgres\" (3 nos), \"Chat Webhook Secret\" (Aviso de midia), \"Evolution Assis\" (Baixar da Evolution) e \"Supabase account\" (Guardar no Storage, service_role).\n\n- Fluxo separado do Enviar: download nao espera resposta saindo. Baixa 3 em paralelo.\n- Ate 5 tentativas; depois o app mostra \"veja no celular da loja\".\n- `cache-control`: 1 h no navegador (sem isso o Supabase assume no-cache e baixa de novo a cada exibicao).\n- Se o Enviar publicado ainda tiver o no \"Reivindicar midias\", apagar o no la."
+      }
+    },
+    {
+      "id": "webhook",
+      "name": "Aviso de mídia",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        900
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "chat-whatsapp-midia",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "b1f0c6b4-6a51-4c0e-9a53-chatmidia0001",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Chat Webhook Secret"
+        }
+      }
+    },
+    {
+      "id": "agenda",
+      "name": "A cada 1 minuto",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -320,
+        1080
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "reiv-midia",
+      "name": "Reivindicar mídias",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        0,
+        960
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select chat_reivindicar_midias() as r;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "id": "separar-b",
+      "name": "Separar mídias a baixar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        960
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const r = $input.first().json.r ?? {};\nreturn (r.itens ?? []).map((i) => ({ json: { ...i, instancia: r.instancia } }));"
+      }
+    },
+    {
+      "id": "baixar",
+      "name": "Baixar da Evolution",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        960
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://automacao-evolution-api.xwew8a.easypanel.host/chat/getBase64FromMediaMessage/{{ encodeURIComponent($json.instancia) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "evolutionApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ message: { key: { id: $json.wa_id } }, convertToMp4: false }) }}",
+        "options": {
+          "timeout": 90000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "evolutionApi": {
+          "id": "4KHj6VZl0o9j7a3Y",
+          "name": "Evolution Assis"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "conferir",
+      "name": "Conferir mídia",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        920
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const LIMITE = 16 * 1024 * 1024; // mesmo limite do bucket\nconst EXT = { 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/aac': 'aac', 'audio/amr': 'amr',\n  'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif',\n  'video/mp4': 'mp4', 'video/3gpp': '3gp', 'application/pdf': 'pdf',\n  'application/msword': 'doc', 'application/vnd.ms-excel': 'xls',\n  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',\n  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx' };\nfunction avaliar(resp) {\n  const r = resp?.json ?? {};\n  const corpo = r.body ?? {};\n  const http = Number(r.statusCode ?? 0);\n  const base64 = typeof corpo.base64 === 'string' ? corpo.base64 : '';\n  if (!(http >= 200 && http < 300) || !base64) return { ok: false };\n  if (base64.length * 0.75 > LIMITE) return { ok: false, definitivo: true };\n  // fora da lista (html, svg, executavel...) vira download, nunca pagina aberta\n  const mime = String(corpo.mimetype ?? '').split(';')[0].trim().toLowerCase();\n  const conhecido = Object.prototype.hasOwnProperty.call(EXT, mime);\n  return { ok: true, base64, mime: conhecido ? mime : 'application/octet-stream', ext: conhecido ? EXT[mime] : 'bin',\n    nome: String(corpo.fileName ?? '').slice(0, 200) };\n}\nconst respostas = $input.all();\nconst pedidos = $('Separar mídias a baixar').all();\nconst saida = [];\npedidos.forEach((p, i) => {\n  const a = avaliar(respostas[i]);\n  if (!a.ok) return;\n  saida.push({ json: { id: p.json.id, path: 'recebidas/' + Number(p.json.conversa_id) + '/' + Number(p.json.id) + '.' + a.ext, mime: a.mime, nome: a.nome, base64: a.base64 } });\n});\nreturn saida;"
+      }
+    },
+    {
+      "id": "arquivo",
+      "name": "Virar arquivo",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        920
+      ],
+      "parameters": {
+        "operation": "toBinary",
+        "sourceProperty": "base64",
+        "binaryPropertyName": "data",
+        "options": {
+          "mimeType": "={{ $json.mime }}",
+          "fileName": "={{ $json.path.split(\"/\").pop() }}"
+        }
+      }
+    },
+    {
+      "id": "guardar",
+      "name": "Guardar no Storage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        920
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://ggzuchqfepjbsyadfcnk.supabase.co/storage/v1/object/chat/{{ $('Conferir mídia').all()[$itemIndex].json.path }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-upsert",
+              "value": "true"
+            },
+            {
+              "name": "cache-control",
+              "value": "private, max-age=3600"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "data",
+        "options": {
+          "timeout": 90000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "KxlDsVWIz3xJLbqL",
+          "name": "Supabase account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "guardado",
+      "name": "Interpretar Storage",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        920
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const respostas = $input.all();\nconst itens = $('Conferir mídia').all().map((e, i) => {\n  const http = Number(respostas[i]?.json?.statusCode ?? 0);\n  const ok = http >= 200 && http < 300;\n  return ok ? { id: e.json.id, ok, path: e.json.path, mime: e.json.mime, nome: e.json.nome } : { id: e.json.id, ok, definitivo: http === 413 };\n});\nreturn [{ json: { total: itens.length, b64: Buffer.from(JSON.stringify(itens), 'utf8').toString('base64') } }];"
+      }
+    },
+    {
+      "id": "confirmar-g",
+      "name": "Confirmar mídia guardada",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1680,
+        920
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select chat_confirmar_midias(convert_from(decode('{{ $json.b64 }}', 'base64'), 'UTF8')::jsonb) as n;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "baixar-falha",
+      "name": "Downloads com falha",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        1080
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const LIMITE = 16 * 1024 * 1024; // mesmo limite do bucket\nconst EXT = { 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/aac': 'aac', 'audio/amr': 'amr',\n  'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif',\n  'video/mp4': 'mp4', 'video/3gpp': '3gp', 'application/pdf': 'pdf',\n  'application/msword': 'doc', 'application/vnd.ms-excel': 'xls',\n  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',\n  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx' };\nfunction avaliar(resp) {\n  const r = resp?.json ?? {};\n  const corpo = r.body ?? {};\n  const http = Number(r.statusCode ?? 0);\n  const base64 = typeof corpo.base64 === 'string' ? corpo.base64 : '';\n  if (!(http >= 200 && http < 300) || !base64) return { ok: false };\n  if (base64.length * 0.75 > LIMITE) return { ok: false, definitivo: true };\n  // fora da lista (html, svg, executavel...) vira download, nunca pagina aberta\n  const mime = String(corpo.mimetype ?? '').split(';')[0].trim().toLowerCase();\n  const conhecido = Object.prototype.hasOwnProperty.call(EXT, mime);\n  return { ok: true, base64, mime: conhecido ? mime : 'application/octet-stream', ext: conhecido ? EXT[mime] : 'bin',\n    nome: String(corpo.fileName ?? '').slice(0, 200) };\n}\nconst respostas = $input.all();\nconst pedidos = $('Separar mídias a baixar').all();\nconst itens = [];\npedidos.forEach((p, i) => {\n  const a = avaliar(respostas[i]);\n  if (!a.ok) itens.push({ id: p.json.id, ok: false, definitivo: !!a.definitivo });\n});\nif (!itens.length) return [];\nreturn [{ json: { total: itens.length, b64: Buffer.from(JSON.stringify(itens), 'utf8').toString('base64') } }];"
+      }
+    },
+    {
+      "id": "confirmar-bf",
+      "name": "Confirmar falha de download",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        960,
+        1080
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select chat_confirmar_midias(convert_from(decode('{{ $json.b64 }}', 'base64'), 'UTF8')::jsonb) as n;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 3000
+    }
+  ],
+  "connections": {
+    "Aviso de mídia": {
+      "main": [
+        [
+          {
+            "node": "Reivindicar mídias",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "A cada 1 minuto": {
+      "main": [
+        [
+          {
+            "node": "Reivindicar mídias",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reivindicar mídias": {
+      "main": [
+        [
+          {
+            "node": "Separar mídias a baixar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar mídias a baixar": {
+      "main": [
+        [
+          {
+            "node": "Baixar da Evolution",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Baixar da Evolution": {
+      "main": [
+        [
+          {
+            "node": "Conferir mídia",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Downloads com falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conferir mídia": {
+      "main": [
+        [
+          {
+            "node": "Virar arquivo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Virar arquivo": {
+      "main": [
+        [
+          {
+            "node": "Guardar no Storage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar no Storage": {
+      "main": [
+        [
+          {
+            "node": "Interpretar Storage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Interpretar Storage": {
+      "main": [
+        [
+          {
+            "node": "Confirmar mídia guardada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Downloads com falha": {
+      "main": [
+        [
+          {
+            "node": "Confirmar falha de download",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all"
+  },
+  "pinData": {}
+}

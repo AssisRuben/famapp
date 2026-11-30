@@ -50,7 +50,15 @@
           "color": "#003068"
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "O app usa o microfone para gravar mensagens de voz no chat.",
+          "enableBackgroundPlayback": false
+        }
+      ],
+      "expo-image"
     ],
     "extra": {
       "eas": {

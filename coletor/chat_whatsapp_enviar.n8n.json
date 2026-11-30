@@ -1,0 +1,754 @@
+{
+  "name": "Chat WhatsApp - Enviar (Supabase -> Evolution) + vigia",
+  "nodes": [
+    {
+      "id": "nota",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -340,
+        -40
+      ],
+      "parameters": {
+        "width": 900,
+        "height": 400,
+        "content": "## Chat WhatsApp - enviar e vigia\n\nTexto, voz, foto e PDF. O download do que chega fica em \"Chat WhatsApp - Midia\". Pre-requisito: `supabase/migracao_chat_midia.sql`.\n\n**Credenciais:** \"Supabase Postgres\", \"Chat Webhook Secret\" (Aviso do banco), \"Evolution Assis\" (tipo Evolution API) e \"Supabase account\" (tipo Supabase API, chave service_role do projeto ggzuchqfepjbsyadfcnk, so em `Assinar link`).\n\n- 1 mensagem por conversa de cada vez (mantem a ordem).\n- Falha de envio NAO reenvia sozinha. Regra dos 30 dias validada no banco.\n- Execucoes com sucesso nao ficam no historico (LGPD).\n- Vigia (5 min): fora ha mais de 5 min = 1 push pros gestores por queda."
+      }
+    },
+    {
+      "id": "webhook",
+      "name": "Aviso do banco",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        540
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "chat-whatsapp-enviar",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "b1f0c6b4-6a51-4c0e-9a53-chatenviar001",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Chat Webhook Secret"
+        }
+      }
+    },
+    {
+      "id": "agenda",
+      "name": "A cada 1 minuto",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -320,
+        740
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "reivindicar",
+      "name": "Reivindicar pendentes",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        0,
+        540
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select chat_reivindicar_envios() as r;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "id": "separar",
+      "name": "Separar mensagens",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        440
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const r = $input.first().json.r ?? {};\nreturn (r.itens ?? []).filter((i) => (i.tipo ?? 'texto') === 'texto').map((i) => ({ json: { ...i, instancia: r.instancia } }));"
+      }
+    },
+    {
+      "id": "enviar",
+      "name": "Enviar texto (Evolution)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        440
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://automacao-evolution-api.xwew8a.easypanel.host/message/sendText/{{ encodeURIComponent($json.instancia) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "evolutionApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ number: $json.numero, text: $json.texto }) }}",
+        "options": {
+          "timeout": 30000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 300
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "evolutionApi": {
+          "id": "4KHj6VZl0o9j7a3Y",
+          "name": "Evolution Assis"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "resultado",
+      "name": "Interpretar resposta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        440
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Uma resposta da Evolution por mensagem, na mesma ordem dos envios.\nconst enviados = $('Separar mensagens').all();\nconst respostas = $input.all();\nconst itens = enviados.map((e, i) => {\n  const r = respostas[i]?.json ?? {};\n  const corpo = r.body ?? {};\n  const waId = corpo?.key?.id ?? corpo?.data?.key?.id ?? null;\n  const http = Number(r.statusCode ?? 0);\n  if (http >= 200 && http < 300 && waId) return { id: e.json.id, ok: true, wa_id: waId };\n\n  let erro = 'Sem confirmação do WhatsApp. Confira no celular da loja antes de reenviar.';\n  const detalhe = JSON.stringify(corpo?.response?.message ?? corpo?.message ?? '');\n  if (/\"exists\":false/.test(detalhe)) erro = 'Esse número não tem WhatsApp.';\n  else if (http === 401 || http === 403) erro = 'Evolution recusou a chave de acesso.';\n  else if (http === 404) erro = 'Instância da Evolution não encontrada ou desconectada.';\n  else if (http >= 400) erro = 'Evolution recusou o envio (HTTP ' + http + '): ' + detalhe.slice(0, 150);\n  return { id: e.json.id, ok: false, erro };\n});\nreturn [{ json: { total: itens.length, b64: Buffer.from(JSON.stringify(itens), 'utf8').toString('base64') } }];"
+      }
+    },
+    {
+      "id": "confirmar",
+      "name": "Confirmar no Supabase",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        960,
+        440
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select chat_confirmar_envios(convert_from(decode('{{ $json.b64 }}', 'base64'), 'UTF8')::jsonb) as n;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "separar-m",
+      "name": "Separar mídias a enviar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        640
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const r = $('Reivindicar pendentes').first().json.r ?? {};\nreturn (r.itens ?? []).filter((i) => (i.tipo ?? 'texto') !== 'texto').map((i) => ({ json: { ...i, instancia: r.instancia } }));"
+      }
+    },
+    {
+      "id": "assinar",
+      "name": "Assinar link",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        640
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://ggzuchqfepjbsyadfcnk.supabase.co/storage/v1/object/sign/chat/{{ $json.path }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"expiresIn\": 600}",
+        "options": {
+          "timeout": 20000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 300
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "KxlDsVWIz3xJLbqL",
+          "name": "Supabase account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "montar",
+      "name": "Montar envio",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        600
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Link temporario (10 min) -> corpo que a Evolution espera. Quem ficou sem\n// link nao passa daqui: vai pro \"Links com falha\".\nconst base = 'https://ggzuchqfepjbsyadfcnk.supabase.co/storage/v1';\nconst links = $input.all();\nconst saida = [];\n$('Separar mídias a enviar').all().forEach((e, i) => {\n  const m = e.json;\n  const caminho = links[i]?.json?.body?.signedURL;\n  if (!caminho) return;\n  const url = base + caminho;\n  const voz = m.tipo === 'audio';\n  saida.push({ json: {\n    id: m.id, instancia: m.instancia, rota: voz ? 'sendWhatsAppAudio' : 'sendMedia',\n    corpo: voz\n      ? { number: m.numero, audio: url, encoding: true }\n      : {\n          number: m.numero, mediatype: m.tipo === 'imagem' ? 'image' : 'document', mimetype: m.mime, media: url,\n          fileName: m.nome || (m.tipo === 'imagem' ? 'foto.' + (m.mime === 'image/png' ? 'png' : 'jpg') : 'documento.pdf'),\n          ...(m.texto ? { caption: m.texto } : {}),\n        },\n  } });\n});\nreturn saida;"
+      }
+    },
+    {
+      "id": "enviar-m",
+      "name": "Enviar mídia (Evolution)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://automacao-evolution-api.xwew8a.easypanel.host/message/{{ $json.rota }}/{{ encodeURIComponent($json.instancia) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "evolutionApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.corpo) }}",
+        "options": {
+          "timeout": 90000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 300
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "evolutionApi": {
+          "id": "4KHj6VZl0o9j7a3Y",
+          "name": "Evolution Assis"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "resultado-m",
+      "name": "Interpretar mídia",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        600
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Uma resposta da Evolution por mensagem, na mesma ordem dos envios.\nconst enviados = $('Montar envio').all();\nconst respostas = $input.all();\nconst itens = enviados.map((e, i) => {\n  const r = respostas[i]?.json ?? {};\n  const corpo = r.body ?? {};\n  const waId = corpo?.key?.id ?? corpo?.data?.key?.id ?? null;\n  const http = Number(r.statusCode ?? 0);\n  if (http >= 200 && http < 300 && waId) return { id: e.json.id, ok: true, wa_id: waId };\n\n  let erro = 'Sem confirmação do WhatsApp. Confira no celular da loja antes de reenviar.';\n  const detalhe = JSON.stringify(corpo?.response?.message ?? corpo?.message ?? '');\n  if (/\"exists\":false/.test(detalhe)) erro = 'Esse número não tem WhatsApp.';\n  else if (http === 401 || http === 403) erro = 'Evolution recusou a chave de acesso.';\n  else if (http === 404) erro = 'Instância da Evolution não encontrada ou desconectada.';\n  else if (http >= 400) erro = 'Evolution recusou o envio (HTTP ' + http + '): ' + detalhe.slice(0, 150);\n  return { id: e.json.id, ok: false, erro };\n});\nreturn [{ json: { total: itens.length, b64: Buffer.from(JSON.stringify(itens), 'utf8').toString('base64') } }];"
+      }
+    },
+    {
+      "id": "confirmar-m",
+      "name": "Confirmar mídia enviada",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1440,
+        600
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select chat_confirmar_envios(convert_from(decode('{{ $json.b64 }}', 'base64'), 'UTF8')::jsonb) as n;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "links-falha",
+      "name": "Links com falha",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        760
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const links = $input.all();\nconst itens = $('Separar mídias a enviar').all()\n  .map((e, i) => ({ id: e.json.id, ok: !!links[i]?.json?.body?.signedURL, http: Number(links[i]?.json?.statusCode ?? 0) }))\n  .filter((x) => !x.ok)\n  .map((x) => ({ id: x.id, ok: false, erro: 'Não foi possível abrir o arquivo no Supabase (HTTP ' + x.http + ').' }));\nif (!itens.length) return [];\nreturn [{ json: { total: itens.length, b64: Buffer.from(JSON.stringify(itens), 'utf8').toString('base64') } }];"
+      }
+    },
+    {
+      "id": "confirmar-lf",
+      "name": "Confirmar falha do link",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        960,
+        760
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select chat_confirmar_envios(convert_from(decode('{{ $json.b64 }}', 'base64'), 'UTF8')::jsonb) as n;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "agenda-vigia",
+      "name": "Vigia a cada 5 minutos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -320,
+        1320
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ler-config",
+      "name": "Instância configurada",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        0,
+        1320
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select instancia from chat_config where id = 1 and instancia is not null;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "id": "so-configurada",
+      "name": "Só se configurada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        1320
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "return $input.all().filter((i) => i.json.instancia);"
+      }
+    },
+    {
+      "id": "estado",
+      "name": "Estado da conexão (Evolution)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        1320
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://automacao-evolution-api.xwew8a.easypanel.host/instance/connectionState/{{ encodeURIComponent($json.instancia) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "evolutionApi",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "evolutionApi": {
+          "id": "4KHj6VZl0o9j7a3Y",
+          "name": "Evolution Assis"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "ler-estado",
+      "name": "Ler estado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        1320
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const r = $input.first().json ?? {};\nconst estado = r.body?.instance?.state ?? 'erro';\n// so letras: vai direto na query\nreturn [{ json: { estado: String(estado).replace(/[^a-z]/gi, '').slice(0, 30) || 'erro' } }];"
+      }
+    },
+    {
+      "id": "verificar",
+      "name": "Registrar e checar queda",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        960,
+        1320
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select chat_verificar_conexao('{{ $json.estado }}') as r;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Supabase Postgres"
+        }
+      }
+    },
+    {
+      "id": "tokens",
+      "name": "Gestores a avisar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        1320
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const tokens = $input.first().json.r?.tokens ?? [];\nreturn tokens.map((to) => ({ json: { to } }));"
+      }
+    },
+    {
+      "id": "push",
+      "name": "Enviar push (Expo)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        1320
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://exp.host/--/api/v2/push/send",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ to: $json.to, title: 'WhatsApp da loja desconectado', body: 'O chat parou de receber mensagens. Reconecte pelo QR code na Evolution.', sound: 'default', priority: 'high' }) }}",
+        "options": {}
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Aviso do banco": {
+      "main": [
+        [
+          {
+            "node": "Reivindicar pendentes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "A cada 1 minuto": {
+      "main": [
+        [
+          {
+            "node": "Reivindicar pendentes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reivindicar pendentes": {
+      "main": [
+        [
+          {
+            "node": "Separar mensagens",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Separar mídias a enviar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar mensagens": {
+      "main": [
+        [
+          {
+            "node": "Enviar texto (Evolution)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar texto (Evolution)": {
+      "main": [
+        [
+          {
+            "node": "Interpretar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Interpretar resposta": {
+      "main": [
+        [
+          {
+            "node": "Confirmar no Supabase",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar mídias a enviar": {
+      "main": [
+        [
+          {
+            "node": "Assinar link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assinar link": {
+      "main": [
+        [
+          {
+            "node": "Montar envio",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Links com falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar envio": {
+      "main": [
+        [
+          {
+            "node": "Enviar mídia (Evolution)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar mídia (Evolution)": {
+      "main": [
+        [
+          {
+            "node": "Interpretar mídia",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Interpretar mídia": {
+      "main": [
+        [
+          {
+            "node": "Confirmar mídia enviada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Links com falha": {
+      "main": [
+        [
+          {
+            "node": "Confirmar falha do link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vigia a cada 5 minutos": {
+      "main": [
+        [
+          {
+            "node": "Instância configurada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Instância configurada": {
+      "main": [
+        [
+          {
+            "node": "Só se configurada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Só se configurada": {
+      "main": [
+        [
+          {
+            "node": "Estado da conexão (Evolution)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Estado da conexão (Evolution)": {
+      "main": [
+        [
+          {
+            "node": "Ler estado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler estado": {
+      "main": [
+        [
+          {
+            "node": "Registrar e checar queda",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar e checar queda": {
+      "main": [
+        [
+          {
+            "node": "Gestores a avisar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gestores a avisar": {
+      "main": [
+        [
+          {
+            "node": "Enviar push (Expo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all"
+  },
+  "pinData": {}
+}

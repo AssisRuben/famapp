@@ -1,13 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import { repository } from '../data';
 import { Card } from '../components/Card';
+import { ChatPerformance } from '../components/ChatPerformance';
 import { colors } from '../theme/colors';
 import { formatBRL, formatDateBR } from '../lib/format';
 import { mesAnoLabel } from '../lib/metas';
-import { alertar } from '../lib/alert';
 import {
   codigosVendedorComAtividade,
   deltaPercentual,
@@ -216,6 +216,17 @@ function CardVendedor({
   );
 }
 
+// O cálculo do mês é pesado e às vezes estoura o tempo ou a rede falha:
+// tenta mais uma vez antes de mostrar erro.
+async function comNovaTentativa<T>(tarefa: () => Promise<T>): Promise<T> {
+  try {
+    return await tarefa();
+  } catch {
+    await new Promise((r) => setTimeout(r, 1500));
+    return tarefa();
+  }
+}
+
 export function RelatorioMensalScreen() {
   const { profile } = useAuth();
   const [{ ano, mes }, setAnoMes] = useState(hojeAnoMes());
@@ -225,11 +236,25 @@ export function RelatorioMensalScreen() {
   const [comissoes, setComissoes] = useState<ComissaoMensal[]>([]);
   const [resgates, setResgates] = useState<ResgateContato[]>([]);
   const [loading, setLoading] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
+  const [semComparacao, setSemComparacao] = useState(false);
+  const pedido = useRef(0);
+  const ehGestor = profile?.role === 'gestor';
   const [vendedorAberto, setVendedorAberto] = useState<number | null>(null);
 
   const carregar = useCallback(async () => {
     if (!profile) return;
+    // métricas do mês são do gestor (o banco recusa pra vendedor)
+    if (!ehGestor) {
+      setLoading(false);
+      return;
+    }
+    // troca rápida de mês: só a resposta do último pedido vale
+    const meu = ++pedido.current;
+    const atualizado = () => meu === pedido.current;
     setLoading(true);
+    setErro(null);
+    setSemComparacao(false);
     try {
       const anteriorAnoMes = mesAnterior(ano, mes);
       const hoje = hojeAnoMes();
@@ -242,25 +267,37 @@ export function RelatorioMensalScreen() {
         ? mesReferenciaComDia(anteriorAnoMes.ano, anteriorAnoMes.mes, new Date().getDate())
         : undefined;
 
-      const [atual, anterior, comissoesDoMes] = await Promise.all([
-        repository.getMetricasMensais(profile, mesReferenciaISO(ano, mes)),
-        repository.getMetricasMensais(profile, mesReferenciaISO(anteriorAnoMes.ano, anteriorAnoMes.mes), ateDataAnterior),
-        repository.getComissoesMensal(profile, ano, mes),
+      const [atual, comissoesDoMes] = await Promise.all([
+        comNovaTentativa(() => repository.getMetricasMensais(profile, mesReferenciaISO(ano, mes))),
+        // comissão é complemento: sem ela o relatório continua
+        comNovaTentativa(() => repository.getComissoesMensal(profile, ano, mes)).catch(() => []),
       ]);
+      if (!atualizado()) return;
+      setMetricas(atual);
+      setMetricasAnterior([]);
+      setComissoes(comissoesDoMes);
+      setLoading(false);
+
+      // Só depois do mês: os dois cálculos ao mesmo tempo dobravam o peso.
+      // Se a comparação falhar, o relatório aparece sem as setinhas.
+      comNovaTentativa(() =>
+        repository.getMetricasMensais(profile, mesReferenciaISO(anteriorAnoMes.ano, anteriorAnoMes.mes), ateDataAnterior)
+      )
+        .then((anterior) => atualizado() && setMetricasAnterior(anterior))
+        .catch(() => atualizado() && setSemComparacao(true));
       // lista da bonificação de resgate — opcional (sem a migração, fica vazia)
       repository
         .getResgatesContatoMes(profile, mesReferenciaISO(ano, mes))
-        .then(setResgates)
-        .catch(() => setResgates([]));
-      setMetricas(atual);
-      setMetricasAnterior(anterior);
-      setComissoes(comissoesDoMes);
-    } catch (erro) {
-      alertar('Erro ao carregar relatório', mensagemErro(erro));
-    } finally {
+        .then((lista) => atualizado() && setResgates(lista))
+        .catch(() => atualizado() && setResgates([]));
+    } catch (e) {
+      if (!atualizado()) return;
+      // não deixa os números de outro mês na tela
+      setMetricas([]);
+      setErro(mensagemErro(e));
       setLoading(false);
     }
-  }, [profile, ano, mes]);
+  }, [profile, ehGestor, ano, mes]);
 
   useEffect(() => {
     carregar();
@@ -268,7 +305,9 @@ export function RelatorioMensalScreen() {
 
   useEffect(() => {
     if (!profile) return;
-    repository.getVendedoresAtivos(profile).then(setVendedores);
+    comNovaTentativa(() => repository.getVendedoresAtivos(profile))
+      .then(setVendedores)
+      .catch(() => {});
   }, [profile]);
 
   useEffect(() => {
@@ -313,7 +352,11 @@ export function RelatorioMensalScreen() {
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.conteudo}>
       <Text style={styles.title}>📈 Relatório mensal</Text>
-      <Text style={styles.subtitle}>Métricas fechadas mês a mês — carteira, contato, vendas e margem por vendedor.</Text>
+      <Text style={styles.subtitle}>
+        {ehGestor
+          ? 'Métricas fechadas mês a mês — carteira, contato, vendas, margem e WhatsApp por vendedor.'
+          : 'Seu resultado no WhatsApp, mês a mês.'}
+      </Text>
 
       <View style={styles.mesSeletor}>
         <Pressable onPress={() => mudarMes(-1)} style={styles.mesBotao} hitSlop={8}>
@@ -325,12 +368,19 @@ export function RelatorioMensalScreen() {
         </Pressable>
       </View>
 
-      {ehMesAtual && (
+      {ehMesAtual && ehGestor && (
         <Text style={styles.avisoMesAtual}>🔴 Mês em andamento — prévia calculada agora, ainda não fechou</Text>
       )}
 
-      {loading ? (
+      {!ehGestor ? null : loading ? (
         <ActivityIndicator style={{ marginTop: 16 }} />
+      ) : erro ? (
+        <Card>
+          <Text style={styles.empty}>Não foi possível carregar as métricas: {erro}</Text>
+          <Pressable onPress={carregar} hitSlop={8} style={styles.tentar}>
+            <Text style={styles.tentarTexto}>Tentar de novo</Text>
+          </Pressable>
+        </Card>
       ) : metricas.length === 0 ? (
         <Card>
           <Text style={styles.empty}>
@@ -339,6 +389,9 @@ export function RelatorioMensalScreen() {
         </Card>
       ) : (
         <>
+          {semComparacao && (
+            <Text style={styles.avisoMesAtual}>Comparação com o mês anterior indisponível agora.</Text>
+          )}
           <Card>
             <Text style={styles.sectionTitulo}>Farmácia</Text>
             {METRICAS_FARMACIA.filter(
@@ -376,6 +429,9 @@ export function RelatorioMensalScreen() {
           )}
         </>
       )}
+
+      {/* independente do resto: um não derruba o outro */}
+      <ChatPerformance ano={ano} mes={mes} />
     </ScrollView>
   );
 }
@@ -390,6 +446,8 @@ const styles = StyleSheet.create({
   mesLabel: { fontSize: 15, fontWeight: '700', color: colors.textPrimary, minWidth: 150, textAlign: 'center' },
   avisoMesAtual: { fontSize: 12, color: colors.textSecondary, textAlign: 'center', marginBottom: 12 },
   empty: { color: colors.textSecondary },
+  tentar: { alignSelf: 'flex-start', marginTop: 10 },
+  tentarTexto: { color: colors.navy, fontWeight: '700', fontSize: 13 },
   sectionTitulo: { fontSize: 13, fontWeight: '700', color: colors.textSecondary },
   porVendedorTitulo: { marginTop: 16, marginBottom: 8 },
   metricaLinha: {
