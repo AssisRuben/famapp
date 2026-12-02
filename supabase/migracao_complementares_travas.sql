@@ -188,9 +188,14 @@ left join vendedores vd on vd.codigo = vic.codigo_vendedor;
 
 alter view vw_venda_complementar_marcada set (security_invoker = false);
 
--- Conferência: 2 gatilhos e a view filtrando cancelada
+-- Sobra de uma versão anterior deste arquivo (regra do produto principal,
+-- retirada em 01/12/2026 por decisão do gestor).
+drop function if exists fn_complementar_produtos_nota(bigint);
+
+-- Conferência: 2 gatilhos, view filtrando cancelada e sem a regra do principal
 select
   (select count(*) from pg_trigger
     where tgname in ('trg_venda_item_complementar_trava', 'trg_oferta_complementar_trava')) as gatilhos,
   pg_get_viewdef('vw_venda_complementar_marcada'::regclass) like '%tipo_cancelamento%' as ranking_sem_cancelada,
+  (select prosrc not like '%principal%' from pg_proc where proname = 'fn_venda_item_complementar_trava') as sem_regra_principal,
   fn_complementares_travas_desde() as valem_desde;
