@@ -737,14 +737,22 @@ class SupabaseRepository implements DataRepository {
   // vw_produtos_promocao_clientes também roda sem RLS de propósito —
   // qualquer vendedor vê oportunidade de contato de qualquer cliente.
   async getProdutosEmPromocao(_profile: Profile): Promise<ProdutoPromocaoAlerta[]> {
-    const { data, error } = await supabase
-      .from('vw_produtos_promocao_clientes')
-      .select('*')
-      .order('percentual_desconto', { ascending: false });
-    if (error) throw error;
+    // Paginado (17/11/2026): 1 linha por produto x cliente — campanha
+    // de 30 produtos passou de 2.000 linhas e o limite padrão de 1000
+    // do PostgREST cortava calado, só 9 produtos apareciam no card.
+    // Ordem estável (produto, cliente) pra paginação não pular/repetir;
+    // a ordem por desconto é refeita no fim, por produto.
+    const linhas = await this.buscarPaginado((inicio, fim) =>
+      supabase
+        .from('vw_produtos_promocao_clientes')
+        .select('*')
+        .order('codigo_produto', { ascending: true })
+        .order('codigo_cliente', { ascending: true })
+        .range(inicio, fim)
+    );
 
     const porProduto = new Map<number, ProdutoPromocaoAlerta>();
-    for (const r of data ?? []) {
+    for (const r of linhas) {
       let alerta = porProduto.get(r.codigo_produto);
       if (!alerta) {
         alerta = {
@@ -771,7 +779,9 @@ class SupabaseRepository implements DataRepository {
         quantidade: Number(r.quantidade_total),
       });
     }
-    return Array.from(porProduto.values());
+    return Array.from(porProduto.values()).sort(
+      (a, b) => (b.produto.percentualDesconto ?? 0) - (a.produto.percentualDesconto ?? 0)
+    );
   }
 
   async getVendasComReceita(_profile: Profile): Promise<VendaReceitaPendente[]> {

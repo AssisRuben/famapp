@@ -1814,6 +1814,26 @@ group by pp.codigo_produto, pp.nome_produto, pp.preco_atual, pp.preco_anterior, 
 -- meta no app com o cálculo direto: batia com a fórmula ANTIGA, não a
 -- corrigida — Metas/Ranking/Comissão ficaram meses calculando margem
 -- (e, por consequência, comissão) com a fórmula desatualizada.
+--
+-- [06/09/2026] Investigação pedida pelo usuário: valor_realizado de
+-- SIMONE (cod 4) e RAFAELA (cod 27) parecia não bater com a Trier.
+-- Comparação nota a nota contra os relatórios "Relação de Vendas" e
+-- "Totais por Vendedor" da Trier, pro período 01-05/09 e pro dia 06/09
+-- isolado: faturamento (sum valor_total_liquido) bate 100% centavo a
+-- centavo com a Trier nos dois vendedores/períodos — não era bug de
+-- sync nem de dado, a "meta" mensal/semanal só estava incluindo o dia
+-- corrente (que ainda não tinha entrado na comparação manual). Custo é
+-- a única ponta que diverge, e por limitação de dado, não de fórmula:
+-- testado usar venda_itens.valor_total_custo (custo por item na data
+-- da venda) no lugar de custo_medio atual — o erro contra a Trier fica
+-- INCONSISTENTE (ora abaixo, ora acima, chegou a +5,9% num vendedor,
+-- pior que o -0,7%/-3,9% do custo_medio atual nos mesmos vendedores/
+-- dia). vlr_custo_produto está 100% NULL em todo o histórico
+-- sincronizado, não é opção. Decisão: manter custo_medio (viés pequeno
+-- e sempre na mesma direção) — bater 100% com o custo da Trier não é
+-- possível hoje com os campos que o sync traz; a fórmula interna deles
+-- provavelmente recalcula algo (ICMS-ST, custo médio em outro
+-- instante) que não está exposto em nenhum campo de venda_itens.
 create view vw_metas_progresso as
 select
   m.id as meta_id,
