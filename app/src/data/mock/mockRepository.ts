@@ -1592,6 +1592,7 @@ class MockRepository implements DataRepository {
           codigoVendedor: v.codigoVendedor,
           nomeVendedor: nomeVendedor(v.codigoVendedor),
           marcado: marcados.has(v.id),
+          motivoBloqueio: null,
         };
       });
     return delay(itens);

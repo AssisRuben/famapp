@@ -743,14 +743,22 @@ class SupabaseRepository implements DataRepository {
   // vw_produtos_promocao_clientes também roda sem RLS de propósito —
   // qualquer vendedor vê oportunidade de contato de qualquer cliente.
   async getProdutosEmPromocao(_profile: Profile): Promise<ProdutoPromocaoAlerta[]> {
-    const { data, error } = await supabase
-      .from('vw_produtos_promocao_clientes')
-      .select('*')
-      .order('percentual_desconto', { ascending: false });
-    if (error) throw error;
+    // Paginado (17/11/2026): 1 linha por produto x cliente — campanha
+    // de 30 produtos passou de 2.000 linhas e o limite padrão de 1000
+    // do PostgREST cortava calado, só 9 produtos apareciam no card.
+    // Ordem estável (produto, cliente) pra paginação não pular/repetir;
+    // a ordem por desconto é refeita no fim, por produto.
+    const linhas = await this.buscarPaginado((inicio, fim) =>
+      supabase
+        .from('vw_produtos_promocao_clientes')
+        .select('*')
+        .order('codigo_produto', { ascending: true })
+        .order('codigo_cliente', { ascending: true })
+        .range(inicio, fim)
+    );
 
     const porProduto = new Map<number, ProdutoPromocaoAlerta>();
-    for (const r of data ?? []) {
+    for (const r of linhas) {
       let alerta = porProduto.get(r.codigo_produto);
       if (!alerta) {
         alerta = {
@@ -777,7 +785,9 @@ class SupabaseRepository implements DataRepository {
         quantidade: Number(r.quantidade_total),
       });
     }
-    return Array.from(porProduto.values());
+    return Array.from(porProduto.values()).sort(
+      (a, b) => (b.produto.percentualDesconto ?? 0) - (a.produto.percentualDesconto ?? 0)
+    );
   }
 
   async getVendasComReceita(_profile: Profile): Promise<VendaReceitaPendente[]> {
@@ -1809,6 +1819,19 @@ class SupabaseRepository implements DataRepository {
       nomePorCodigo = new Map((produtos ?? []).map((p: any) => [p.codigo, p.nome]));
     }
 
+    // Travas (05/12/2026): motivo de bloqueio por item, calculado no banco
+    // (mesma função do gatilho que barra o INSERT). Se a migração ainda
+    // não foi aplicada, a função não existe: segue sem cadeado.
+    const motivoPorItem = new Map<number, string | null>();
+    if (idsItens.length > 0) {
+      const { data: sit, error: erroSit } = await supabase.rpc('fn_complementar_situacao_itens', { p_itens: idsItens });
+      if (!erroSit) {
+        for (const s of (sit ?? []) as any[]) {
+          motivoPorItem.set(Number(s.venda_item_id), s.motivo ?? null);
+        }
+      }
+    }
+
     return linhasArr.map((r) => ({
       itemId: String(r.id),
       vendaId: String(r.venda_id),
@@ -1822,6 +1845,7 @@ class SupabaseRepository implements DataRepository {
       codigoVendedor: r.codigo_vendedor,
       nomeVendedor: r.vendedores?.nome ?? `Vendedor ${r.codigo_vendedor}`,
       marcado: idsMarcados.has(Number(r.id)),
+      motivoBloqueio: motivoPorItem.get(Number(r.id)) ?? null,
     }));
   }
 
@@ -1875,7 +1899,9 @@ class SupabaseRepository implements DataRepository {
           marcado_por: profile.id,
         }))
       );
-      if (error) throw error;
+      // Mensagem das travas do banco ("Nota com um só produto" etc.)
+      // chega no alerta da tela, não um "Tente novamente" genérico.
+      if (error) throw new Error(error.message);
     }
   }
 
@@ -1993,7 +2019,7 @@ class SupabaseRepository implements DataRepository {
       },
       { onConflict: 'codigo_vendedor,data' }
     );
-    if (error) throw error;
+    if (error) throw new Error(error.message);
   }
 
   async getOfertaComplementarPeriodo(

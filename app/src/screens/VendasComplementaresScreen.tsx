@@ -37,6 +37,10 @@ import {
   VendedorAtivo,
 } from '../types/domain';
 
+// Venda a partir dessa data segue as travas (mesma data de
+// fn_complementares_travas_desde() no banco).
+const INICIO_TRAVAS_COMPLEMENTAR = '2026-12-05';
+
 // Números do ranking com rótulo em cima de cada um, abaixo do nome —
 // antes ficavam numa string "12 ofertados · 5 itens · R$ 234,50" na
 // mesma linha do nome, que sobrava pouca largura no celular e cortava o
@@ -254,6 +258,9 @@ function CardNota({
       </Text>
       {itens.map((item) => {
         const marcado = marcados.has(item.itemId);
+        // Travado e não marcado: cadeado + motivo. Se já estava marcado
+        // (antes da trava), continua dando pra desmarcar.
+        const travado = item.motivoBloqueio != null && !marcado;
         return (
           <Pressable
             key={item.itemId}
@@ -262,13 +269,16 @@ function CardNota({
             disabled={!editavel}
           >
             <Ionicons
-              name={marcado ? 'checkbox' : 'square-outline'}
+              name={travado ? 'lock-closed-outline' : marcado ? 'checkbox' : 'square-outline'}
               size={20}
               color={marcado ? colors.navy : colors.textMuted}
             />
-            <Text style={styles.itemProduto} numberOfLines={1}>
-              {item.nomeProduto}
-            </Text>
+            <View style={styles.itemTextos}>
+              <Text style={[styles.itemProduto, travado && styles.itemTravado]} numberOfLines={1}>
+                {item.nomeProduto}
+              </Text>
+              {travado && <Text style={styles.itemMotivo}>{item.motivoBloqueio}</Text>}
+            </View>
             <Text style={styles.itemValor}>{formatBRL(item.valor)}</Text>
           </Pressable>
         );
@@ -367,6 +377,15 @@ function ItensDoDia({
   }, [carregar]);
 
   const alternarItem = (itemId: string) => {
+    // Travas de 05/12/2026: avisa na hora, em vez de só dar erro ao salvar
+    // (o banco barra do mesmo jeito). Desmarcar é sempre livre.
+    const item = itens.find((i) => i.itemId === itemId);
+    if (item && !marcados.has(itemId)) {
+      if (item.motivoBloqueio) {
+        alertar('Não conta como complementar', `${item.motivoBloqueio}.`);
+        return;
+      }
+    }
     setMarcados((atual) => {
       const novo = new Set(atual);
       if (novo.has(itemId)) novo.delete(itemId);
@@ -612,12 +631,14 @@ function CardResumoCampanha({ campanha }: { campanha: CampanhaComplementar }) {
 }
 
 // Aba do vendedor: seletor de dia + viewer dos próprios itens.
-// Qualquer dia dentro do período do ranking é editável (liberado
-// 01/09/2026 — antes só dava pra marcar o dia de hoje).
+// [01/12/2026] Volta a ser só o dia de hoje, pra venda de 05/12/2026 em
+// diante (travas de migracao_complementares_travas.sql; a liberação de
+// 01/09/2026 permitia lançar vários dias de uma vez). Dias antes da
+// trava continuam editáveis. O gestor segue editando qualquer dia.
 function TelaVendedor({ codigoVendedor }: { codigoVendedor: number }) {
   const { inicio, fim, temCampanha, campanha } = usePeriodoVigente();
   const [diaSelecionado, setDiaSelecionado] = useDiaNoPeriodo(inicio, fim);
-  const editavel = true;
+  const editavel = diaSelecionado < INICIO_TRAVAS_COMPLEMENTAR || diaSelecionado === todayISO();
   // Muda a cada "Salvar" bem-sucedido — vira key do card, forçando ele
   // a buscar de novo e refletir na hora o que acabou de ser marcado.
   const [versaoResumo, setVersaoResumo] = useState(0);
@@ -636,6 +657,11 @@ function TelaVendedor({ codigoVendedor }: { codigoVendedor: number }) {
             {campanha && <CardResumoCampanha key={versaoResumo} campanha={campanha} />}
             {!temCampanha && (
               <Text style={styles.hintSomenteLeitura}>Nenhum período de ranking cadastrado ainda — mostrando a semana atual.</Text>
+            )}
+            {!editavel && (
+              <Text style={styles.hintSomenteLeitura}>
+                Complementares e clientes ofertados só podem ser marcados no dia da venda. Para corrigir, fale com o gestor.
+              </Text>
             )}
           </>
         }
@@ -1324,7 +1350,10 @@ const styles = StyleSheet.create({
   notaCabecalho: { fontSize: 11, color: colors.textMuted, marginBottom: 2 },
   notaCliente: { fontSize: 13, fontWeight: '700', color: colors.textPrimary, marginBottom: 8 },
   itemLinha: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 7 },
-  itemProduto: { flex: 1, fontSize: 13, color: colors.textPrimary },
+  itemProduto: { fontSize: 13, color: colors.textPrimary },
+  itemTextos: { flex: 1 },
+  itemTravado: { color: colors.textMuted },
+  itemMotivo: { fontSize: 11, color: colors.textMuted, marginTop: 1 },
   itemValor: { fontSize: 13, fontWeight: '600', color: colors.textSecondary },
   botaoSalvar: {
     backgroundColor: colors.success,
