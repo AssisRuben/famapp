@@ -906,6 +906,10 @@ export interface ItemVendaComplementar {
   codigoVendedor: number;
   nomeVendedor: string;
   marcado: boolean;
+  // Travas de 05/12/2026 (migracao_complementares_travas.sql): motivo de
+  // não poder marcar este item ("Compra em CPF de vendedor" etc.), null =
+  // pode.
+  motivoBloqueio: string | null;
 }
 
 // Espelha campanhas_complementares.

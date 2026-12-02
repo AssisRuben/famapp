@@ -1813,6 +1813,19 @@ class SupabaseRepository implements DataRepository {
       nomePorCodigo = new Map((produtos ?? []).map((p: any) => [p.codigo, p.nome]));
     }
 
+    // Travas (05/12/2026): motivo de bloqueio por item, calculado no banco
+    // (mesma função do gatilho que barra o INSERT). Se a migração ainda
+    // não foi aplicada, a função não existe: segue sem cadeado.
+    const motivoPorItem = new Map<number, string | null>();
+    if (idsItens.length > 0) {
+      const { data: sit, error: erroSit } = await supabase.rpc('fn_complementar_situacao_itens', { p_itens: idsItens });
+      if (!erroSit) {
+        for (const s of (sit ?? []) as any[]) {
+          motivoPorItem.set(Number(s.venda_item_id), s.motivo ?? null);
+        }
+      }
+    }
+
     return linhasArr.map((r) => ({
       itemId: String(r.id),
       vendaId: String(r.venda_id),
@@ -1826,6 +1839,7 @@ class SupabaseRepository implements DataRepository {
       codigoVendedor: r.codigo_vendedor,
       nomeVendedor: r.vendedores?.nome ?? `Vendedor ${r.codigo_vendedor}`,
       marcado: idsMarcados.has(Number(r.id)),
+      motivoBloqueio: motivoPorItem.get(Number(r.id)) ?? null,
     }));
   }
 
@@ -1879,7 +1893,9 @@ class SupabaseRepository implements DataRepository {
           marcado_por: profile.id,
         }))
       );
-      if (error) throw error;
+      // Mensagem das travas do banco ("Nota com um só produto" etc.)
+      // chega no alerta da tela, não um "Tente novamente" genérico.
+      if (error) throw new Error(error.message);
     }
   }
 
@@ -1997,7 +2013,7 @@ class SupabaseRepository implements DataRepository {
       },
       { onConflict: 'codigo_vendedor,data' }
     );
-    if (error) throw error;
+    if (error) throw new Error(error.message);
   }
 
   async getOfertaComplementarPeriodo(
