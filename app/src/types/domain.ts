@@ -259,6 +259,19 @@ export interface SugestaoCliente {
   lift: number;
 }
 
+// Painel do cliente no chat (02/12/2026): o que o vendedor precisa ver
+// enquanto responde. Venda cancelada não entra no resumo nem no histórico.
+export interface PainelClienteChat {
+  ultimaCompra: string | null; // AAAA-MM-DD; null = nunca comprou com cadastro
+  valor6Meses: number;
+  compras6Meses: number;
+  valorMesAtual: number;
+  vendedoresCarteira: string[]; // de quem ele é na carteira
+  recorrentes: ProdutoRecorrenteCliente[]; // base de "Próximas compras prováveis"
+  sugestoes: SugestaoCliente[];
+  historico: HistoricoCompraCliente[]; // itens, da compra mais recente
+}
+
 export interface ConversaoUsoContinuo {
   contatos: number;
   convertidos: number;

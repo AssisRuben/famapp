@@ -765,6 +765,16 @@ Outro prazo de repasse: `update chat_config set repasse_min = 5 where id = 1;`
 Performance: grupo "Distribuição" no Relatório mensal (recebidas, repassadas
 sem resposta, % que ficou) e 📥/↪️ por vendedor no resumo das 22:20.
 
+### Painel do cliente (02/12/2026)
+
+Com a conversa vinculada ao cadastro: resumo (última compra, valor e número
+de compras em 6 meses, este mês, carteira), próximas compras prováveis (uso
+contínuo + o que combina) e as últimas compras por venda. Venda cancelada não
+entra. No PC com tela de 1200 px ou mais fica numa coluna à direita; no
+celular, tocar no nome do cliente (ou no ícone ao lado) abre a ficha. Só app
+(`components/PainelClienteChat.tsx`, `getPainelClienteChat`): sem migração e
+sem n8n; lê as mesmas views das telas de clientes.
+
 ### Se algo não funcionar
 
 - Não chega: workflow "Receber" ativo? `chat_config.instancia` idêntica ao nome

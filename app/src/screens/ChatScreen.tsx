@@ -18,6 +18,7 @@ import { useIsFocused, useRoute } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import { GravadorAudio, MidiaBalao, PreviaArquivo } from '../components/ChatMidia';
+import { PainelCliente } from '../components/PainelClienteChat';
 import { repository } from '../data';
 import { colors } from '../theme/colors';
 import { alertar, confirmar } from '../lib/alert';
@@ -32,6 +33,8 @@ import { ClienteBusca, ConversaChat, MensagemChat, MudancaChat, StatusChat } fro
 
 // A partir daqui (PC do balcão) lista e conversa ficam lado a lado.
 const LARGURA_DUAS_COLUNAS = 800;
+// E a partir daqui o painel do cliente fica ao lado da conversa.
+const LARGURA_TRES_COLUNAS = 1200;
 const PAGINA_MENSAGENS = 50;
 const SEM_MENSAGENS: MensagemChat[] = [];
 
@@ -97,6 +100,7 @@ export function ChatScreen() {
   const focado = useIsFocused();
   const { width } = useWindowDimensions();
   const duasColunas = width >= LARGURA_DUAS_COLUNAS;
+  const painelAoLado = width >= LARGURA_TRES_COLUNAS;
 
   const [status, setStatus] = useState<StatusChat | null>(null);
   const [conversas, setConversas] = useState<ConversaChat[]>([]);
@@ -389,6 +393,7 @@ export function ChatScreen() {
       versao={versao}
       ativa={focado}
       minha={minha(aberta)}
+      painelAoLado={painelAoLado}
       aoVoltar={duasColunas ? null : () => setAbertaId(null)}
       aoMudar={() => atualizarConversas([aberta.id], [])}
     />
@@ -410,11 +415,12 @@ interface ConversaProps {
   versao: number;
   ativa: boolean;
   minha: boolean;
+  painelAoLado: boolean;
   aoVoltar: (() => void) | null;
   aoMudar: () => Promise<void>;
 }
 
-function Conversa({ conversa, versao, ativa, minha, aoVoltar, aoMudar }: ConversaProps) {
+function Conversa({ conversa, versao, ativa, minha, painelAoLado, aoVoltar, aoMudar }: ConversaProps) {
   const [mensagens, setMensagens] = useState<MensagemChat[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [limite, setLimite] = useState(PAGINA_MENSAGENS);
@@ -422,6 +428,7 @@ function Conversa({ conversa, versao, ativa, minha, aoVoltar, aoMudar }: Convers
   const [enviando, setEnviando] = useState(false);
   const [executando, setExecutando] = useState(false);
   const [vinculando, setVinculando] = useState(false);
+  const [fichaAberta, setFichaAberta] = useState(false);
   const [gravando, setGravando] = useState(false);
   const [anexando, setAnexando] = useState(false);
   const [arquivo, setArquivo] = useState<ArquivoEscolhido | null>(null);
@@ -630,7 +637,20 @@ function Conversa({ conversa, versao, ativa, minha, aoVoltar, aoMudar }: Convers
   );
   const temMais = mensagens != null && mensagens.length >= limite;
 
-  return (
+  // Sem cadastro, ou com o painel já ao lado: o toque no nome vincula.
+  const comFicha = !painelAoLado && conversa.codigoCliente != null;
+  const painel = (
+    <PainelCliente
+      codigoCliente={conversa.codigoCliente}
+      nomeCliente={conversa.nomeCliente}
+      aoTrocarCadastro={() => {
+        setFichaAberta(false);
+        setVinculando(true);
+      }}
+    />
+  );
+
+  const corpo = (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <View style={styles.cabecalho}>
         {aoVoltar && (
@@ -638,15 +658,24 @@ function Conversa({ conversa, versao, ativa, minha, aoVoltar, aoMudar }: Convers
             <Ionicons name="arrow-back" size={24} color={colors.navy} />
           </Pressable>
         )}
-        <Pressable style={styles.flex} onPress={() => setVinculando(true)}>
+        <Pressable style={styles.flex} onPress={() => (comFicha ? setFichaAberta(true) : setVinculando(true))}>
           <Text style={styles.cabecalhoNome} numberOfLines={1}>
             {nomeConversa(conversa)}
           </Text>
           <Text style={styles.cabecalhoDetalhe} numberOfLines={1}>
             {formatarTelefone(conversa.telefone)}
-            {conversa.codigoCliente != null ? ` · cliente ${conversa.codigoCliente}` : ' · toque para vincular ao cadastro'}
+            {conversa.codigoCliente == null
+              ? ' · toque para vincular ao cadastro'
+              : comFicha
+                ? ' · toque para ver as compras'
+                : ` · cliente ${conversa.codigoCliente}`}
           </Text>
         </Pressable>
+        {comFicha && (
+          <Pressable onPress={() => setFichaAberta(true)} hitSlop={10} accessibilityLabel="Ficha do cliente">
+            <Ionicons name="person-circle-outline" size={28} color={colors.navy} />
+          </Pressable>
+        )}
       </View>
 
       <View style={styles.acoes}>
@@ -798,7 +827,29 @@ function Conversa({ conversa, versao, ativa, minha, aoVoltar, aoMudar }: Convers
           }}
         />
       )}
+
+      {fichaAberta && comFicha && (
+        <Modal visible animationType="slide" onRequestClose={() => setFichaAberta(false)}>
+          <View style={styles.ficha}>
+            <View style={styles.fichaCabecalho}>
+              <Pressable onPress={() => setFichaAberta(false)} hitSlop={10} accessibilityLabel="Voltar para a conversa">
+                <Ionicons name="arrow-back" size={24} color={colors.navy} />
+              </Pressable>
+              <Text style={styles.cabecalhoNome}>Ficha do cliente</Text>
+            </View>
+            {painel}
+          </View>
+        </Modal>
+      )}
     </KeyboardAvoidingView>
+  );
+
+  if (!painelAoLado) return corpo;
+  return (
+    <View style={[styles.flex, styles.comPainel]}>
+      {corpo}
+      <View style={styles.colunaPainel}>{painel}</View>
+    </View>
   );
 }
 
@@ -993,6 +1044,25 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
   },
   colunaConversa: { flex: 1 },
+  comPainel: { flexDirection: 'row' },
+  colunaPainel: {
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: 320,
+    borderLeftWidth: 1,
+    borderLeftColor: colors.border,
+    backgroundColor: colors.white,
+  },
+  ficha: { flex: 1, backgroundColor: colors.white, paddingTop: Platform.OS === 'android' ? 8 : 0 },
+  fichaCabecalho: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
   semConversa: { color: colors.textSecondary, textAlign: 'center', marginTop: 80 },
   titulo: { fontSize: 18, fontWeight: '700', color: colors.textPrimary, marginBottom: 10 },
   plantao: {

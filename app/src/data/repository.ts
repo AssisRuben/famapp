@@ -13,6 +13,7 @@ import {
   ContatoCliente,
   ConversaoUsoContinuo,
   SugestaoCliente,
+  PainelClienteChat,
   DesempenhoVendedorDiario,
   DesempenhoVendedorMensal,
   DesempenhoVendedorPeriodo,
@@ -168,6 +169,9 @@ export interface DataRepository {
   getConversaoUsoContinuo(profile: Profile): Promise<ConversaoUsoContinuo>;
   // Fase B: o que combina com o que o cliente compra (até 2, sem receita, com estoque).
   getSugestoesCliente(codigoCliente: number): Promise<SugestaoCliente[]>;
+  // Painel do cliente ao lado da conversa do chat: resumo, recompra e
+  // últimas compras de um cliente só.
+  getPainelClienteChat(profile: Profile, codigoCliente: number): Promise<PainelClienteChat>;
   // Contagem agregada (total/inativos) pro tile do Painel — não sofre
   // do limite padrão de 1000 linhas por request que getClientesInatividade
   // tem quando usado só pra contar.

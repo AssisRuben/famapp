@@ -16,6 +16,7 @@ import {
   ContatoCliente,
   ConversaoUsoContinuo,
   SugestaoCliente,
+  PainelClienteChat,
   DesempenhoVendedorDiario,
   DesempenhoVendedorMensal,
   DesempenhoVendedorPeriodo,
@@ -770,6 +771,25 @@ class MockRepository implements DataRepository {
 
   async getSugestoesCliente(_codigoCliente: number): Promise<SugestaoCliente[]> {
     return delay([]);
+  }
+
+  async getPainelClienteChat(profile: Profile, codigoCliente: number): Promise<PainelClienteChat> {
+    const itens = await this.getHistoricoComprasCliente(profile, codigoCliente, 1000);
+    const hoje = todayISO();
+    const desde = dataDiasAtras(182);
+    const recentes = itens.filter((i) => i.dataEmissao >= desde);
+    return delay({
+      ultimaCompra: itens[0]?.dataEmissao ?? null,
+      valor6Meses: round2(recentes.reduce((s, i) => s + i.valorTotal, 0)),
+      compras6Meses: new Set(recentes.map((i) => i.dataEmissao)).size,
+      valorMesAtual: round2(
+        recentes.filter((i) => i.dataEmissao.slice(0, 7) === hoje.slice(0, 7)).reduce((s, i) => s + i.valorTotal, 0)
+      ),
+      vendedoresCarteira: [],
+      recorrentes: agregarProdutosRecorrentes(vendaItensDetalheSeed.filter((v) => v.codigoCliente === codigoCliente)),
+      sugestoes: [],
+      historico: itens.slice(0, 10),
+    });
   }
 
   async getConversaoUsoContinuo(_profile: Profile): Promise<ConversaoUsoContinuo> {

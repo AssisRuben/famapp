@@ -18,6 +18,7 @@ import {
   ContatoCliente,
   ConversaoUsoContinuo,
   SugestaoCliente,
+  PainelClienteChat,
   DesempenhoVendedorDiario,
   DesempenhoVendedorMensal,
   DesempenhoVendedorPeriodo,
@@ -100,6 +101,26 @@ import { withTimeout } from '../../lib/timeout';
 
 function round2(valor: number): number {
   return Math.round(valor * 100) / 100;
+}
+
+// Linha de vw_clientes_produtos / vw_clientes_produtos_vendedor.
+function mapearRecorrente(r: any): ProdutoRecorrenteCliente {
+  return {
+    codigoCliente: r.codigo_cliente,
+    codigoProduto: r.codigo_produto,
+    nomeProduto: r.nome_produto,
+    categoria: r.categoria,
+    grupo: r.grupo,
+    qtdCompras: r.qtd_compras,
+    ultimaCompra: r.ultima_compra,
+    intervaloMedioDias: r.intervalo_medio_dias == null ? null : Number(r.intervalo_medio_dias),
+    diasDesdeUltimaCompra: r.dias_desde_ultima_compra,
+    recorrente: r.recorrente,
+    atrasado: r.atrasado,
+    previsaoProxima: r.previsao_proxima ?? null,
+    diasParaPrevisao: r.dias_para_previsao ?? null,
+    exigeReceita: !!r.exige_receita,
+  };
 }
 
 // A API File do expo-file-system (usada abaixo pra ler foto local
@@ -671,22 +692,7 @@ class SupabaseRepository implements DataRepository {
         .order('codigo_produto', { ascending: true })
         .range(inicio, fim)
     );
-    return linhas.map((r: any) => ({
-      codigoCliente: r.codigo_cliente,
-      codigoProduto: r.codigo_produto,
-      nomeProduto: r.nome_produto,
-      categoria: r.categoria,
-      grupo: r.grupo,
-      qtdCompras: r.qtd_compras,
-      ultimaCompra: r.ultima_compra,
-      intervaloMedioDias: r.intervalo_medio_dias == null ? null : Number(r.intervalo_medio_dias),
-      diasDesdeUltimaCompra: r.dias_desde_ultima_compra,
-      recorrente: r.recorrente,
-      atrasado: r.atrasado,
-      previsaoProxima: r.previsao_proxima ?? null,
-      diasParaPrevisao: r.dias_para_previsao ?? null,
-      exigeReceita: !!r.exige_receita,
-    }));
+    return linhas.map(mapearRecorrente);
   }
 
   // Mesma paginação/motivo de getProdutosRecorrentesDoVendedor, mas sem
@@ -701,22 +707,7 @@ class SupabaseRepository implements DataRepository {
         .order('codigo_produto', { ascending: true })
         .range(inicio, fim)
     );
-    return linhas.map((r: any) => ({
-      codigoCliente: r.codigo_cliente,
-      codigoProduto: r.codigo_produto,
-      nomeProduto: r.nome_produto,
-      categoria: r.categoria,
-      grupo: r.grupo,
-      qtdCompras: r.qtd_compras,
-      ultimaCompra: r.ultima_compra,
-      intervaloMedioDias: r.intervalo_medio_dias == null ? null : Number(r.intervalo_medio_dias),
-      diasDesdeUltimaCompra: r.dias_desde_ultima_compra,
-      recorrente: r.recorrente,
-      atrasado: r.atrasado,
-      previsaoProxima: r.previsao_proxima ?? null,
-      diasParaPrevisao: r.dias_para_previsao ?? null,
-      exigeReceita: !!r.exige_receita,
-    }));
+    return linhas.map(mapearRecorrente);
   }
 
   // Fase B — opcional: sem a migração (ou sem afinidade calculada ainda),
@@ -733,6 +724,66 @@ class SupabaseRepository implements DataRepository {
       combinaCom: r.combina_com ?? '',
       lift: Number(r.lift),
     }));
+  }
+
+  // Painel do cliente no chat (02/12/2026): tudo de um cliente só, em
+  // paralelo — nada de carregar a base inteira como a tela Clientes.
+  // Resumo sem venda cancelada (mesma regra de vw_clientes_valor_geral);
+  // vw_historico_compras_cliente não tem a coluna, então as canceladas
+  // saem do histórico pelo id.
+  async getPainelClienteChat(profile: Profile, codigoCliente: number): Promise<PainelClienteChat> {
+    const hoje = todayISO();
+    const inicioMes = `${hoje.slice(0, 7)}-01`;
+    const seisMeses = new Date();
+    seisMeses.setMonth(seisMeses.getMonth() - 6);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const desde = `${seisMeses.getFullYear()}-${pad(seisMeses.getMonth() + 1)}-${pad(seisMeses.getDate())}`;
+    const LIMITE_HISTORICO = 10;
+
+    const [ultima, recentes, canceladas, donos, recorrentes, sugestoes, historico] = await Promise.all([
+      supabase
+        .from('vendas')
+        .select('data_emissao')
+        .eq('codigo_cliente', codigoCliente)
+        .is('tipo_cancelamento', null)
+        .order('data_emissao', { ascending: false })
+        .limit(1),
+      supabase
+        .from('vendas')
+        .select('id, data_emissao, venda_itens(valor_total_liquido)')
+        .eq('codigo_cliente', codigoCliente)
+        .is('tipo_cancelamento', null)
+        .gte('data_emissao', desde)
+        .limit(1000),
+      supabase.from('vendas').select('id').eq('codigo_cliente', codigoCliente).not('tipo_cancelamento', 'is', null).limit(1000),
+      supabase.from('vw_cliente_dono_carteira').select('nome_vendedor').eq('codigo_cliente', codigoCliente),
+      supabase.from('vw_clientes_produtos').select('*').eq('codigo_cliente', codigoCliente),
+      this.getSugestoesCliente(codigoCliente),
+      // folga para as canceladas que saem abaixo
+      this.getHistoricoComprasCliente(profile, codigoCliente, LIMITE_HISTORICO * 3),
+    ]);
+    for (const r of [ultima, recentes, canceladas, recorrentes]) if (r.error) throw r.error;
+
+    let valor6Meses = 0;
+    let valorMesAtual = 0;
+    for (const v of recentes.data ?? []) {
+      const total = ((v as any).venda_itens ?? []).reduce((s: number, i: any) => s + Number(i.valor_total_liquido ?? 0), 0);
+      valor6Meses += total;
+      if (v.data_emissao >= inicioMes) valorMesAtual += total;
+    }
+    const idsCancelados = new Set((canceladas.data ?? []).map((v) => Number(v.id)));
+
+    return {
+      ultimaCompra: ultima.data?.[0]?.data_emissao ?? null,
+      valor6Meses: round2(valor6Meses),
+      compras6Meses: recentes.data?.length ?? 0,
+      valorMesAtual: round2(valorMesAtual),
+      // sem a view (ou erro nela) o painel segue sem a carteira
+      vendedoresCarteira: donos.error ? [] : [...new Set((donos.data ?? []).map((d) => d.nome_vendedor as string).filter(Boolean))],
+      recorrentes: (recorrentes.data ?? []).map(mapearRecorrente),
+      sugestoes,
+      historico: historico.filter((h) => !idsCancelados.has(Number(h.vendaId))).slice(0, LIMITE_HISTORICO),
+    };
   }
 
   // Conversão do uso contínuo nos últimos 30 dias (vendedor: os contatos
