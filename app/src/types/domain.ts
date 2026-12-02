@@ -1194,10 +1194,16 @@ export interface LinhaPerformanceChat {
   compraram: number;
   valor: number;
   margem: number;
+  // distribuição: conversas que vieram para a pessoa (nova, fila ou repasse)
+  recebidas: number;
+  // saíram da pessoa por falta de resposta no prazo do repasse
+  repassadas: number;
 }
 
 export interface PerformanceChat {
   limiteMin: number;
+  // minutos sem resposta até passar para outro; null = sem repasse
+  repasseMin: number | null;
   gravandoDesde: string | null;
   // gestor: todos; vendedor: só a própria e a da loja
   linhas: LinhaPerformanceChat[];

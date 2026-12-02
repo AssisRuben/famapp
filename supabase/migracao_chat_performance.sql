@@ -11,6 +11,16 @@
 -- atendimento" fica fora de tudo. Tempos contam só com a loja aberta.
 -- ============================================================
 
+-- Com migracao_chat_distribuicao.sql instalada, rodar este arquivo de novo
+-- desfaria a distribuição (plantão, alertas, performance): para aqui.
+do $$
+begin
+  if exists (select 1 from information_schema.columns
+             where table_schema = 'public' and table_name = 'chat_config' and column_name = 'repasse_min') then
+    raise exception 'A distribuição já está instalada. Rode migracao_chat_distribuicao.sql, não este arquivo.';
+  end if;
+end $$;
+
 -- ---------- HORÁRIO (informado pelo usuário em 30/11/2026) ----------
 -- Só troca o padrão provisório (8h-22h); ajuste feito à mão é respeitado.
 update chat_horario set abre = '07:30', fecha = case when dia = 0 then time '21:00' else time '22:00' end

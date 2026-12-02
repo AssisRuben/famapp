@@ -102,7 +102,8 @@ export function ChatScreen() {
   const [conversas, setConversas] = useState<ConversaChat[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [erroLista, setErroLista] = useState<string | null>(null);
-  const [filtro, setFiltro] = useState<Filtro>('todas');
+  // vendedor recebe conversas na distribuição: abre nas dele
+  const [filtro, setFiltro] = useState<Filtro>(profile?.role === 'vendedor' ? 'minhas' : 'todas');
   const [busca, setBusca] = useState('');
   const [abertaId, setAbertaId] = useState<string | null>(null);
   // sobe a cada recarga completa; a conversa aberta recarrega junto
@@ -149,7 +150,7 @@ export function ChatScreen() {
     if (!focado) return;
     repository.getPlantaoChat().then(setPlantao).catch(() => setPlantao(null));
   }, [focado]);
-  const mudarPlantao = async (ativo: boolean) => {
+  const gravarPlantao = async (ativo: boolean) => {
     setPlantao(ativo);
     try {
       await repository.definirPlantaoChat(ativo);
@@ -157,6 +158,27 @@ export function ChatScreen() {
       setPlantao(!ativo);
       alertar('Não foi possível mudar', mensagemErro(e));
     }
+  };
+  // Mesma regra do banco (chat_redistribuir_de): esperando resposta ou com
+  // mensagem hoje. As paradas ficam e mudam de dono quando o cliente escrever.
+  const emAndamento = (c: ConversaChat) =>
+    c.situacao === 'aberta' &&
+    !c.naoAtendimento &&
+    (c.esperandoDesde != null || (c.ultimaMsgEm != null && rotuloDia(c.ultimaMsgEm) === 'Hoje'));
+  const mudarPlantao = (ativo: boolean) => {
+    const passam = conversas.filter((c) => minha(c) && emAndamento(c)).length;
+    if (ativo || profile?.role !== 'vendedor' || passam === 0) {
+      gravarPlantao(ativo);
+      return;
+    }
+    confirmar(
+      'Sair do atendimento?',
+      passam === 1
+        ? 'Sua conversa em andamento vai para um colega em atendimento (ou para a fila, se não houver ninguém).'
+        : `Suas ${passam} conversas em andamento vão para os colegas em atendimento (ou para a fila, se não houver ninguém).`,
+      () => gravarPlantao(false),
+      { textoConfirmar: 'Sair' }
+    );
   };
 
   // veio do aviso de espera: abre direto a conversa
@@ -241,7 +263,13 @@ export function ChatScreen() {
           <View style={styles.flex}>
             <Text style={styles.plantaoTexto}>Estou em atendimento</Text>
             <Text style={styles.plantaoDetalhe}>
-              {plantao ? 'Você recebe os alertas da fila até a loja fechar.' : 'Ligue para receber os alertas da fila no celular.'}
+              {profile?.role === 'vendedor'
+                ? plantao
+                  ? 'Você recebe conversas novas até a loja fechar. Sem resposta em 3 min, ela passa para um colega.'
+                  : 'Ligue para receber conversas. Ao desligar, as suas em andamento vão para os colegas.'
+                : plantao
+                  ? 'Você recebe os alertas da fila até a loja fechar.'
+                  : 'Ligue para receber os alertas da fila no celular.'}
             </Text>
           </View>
           <Switch
@@ -561,7 +589,7 @@ function Conversa({ conversa, versao, ativa, minha, aoVoltar, aoMudar }: Convers
   const resolver = () =>
     confirmar(
       'Resolver conversa',
-      'Ela sai da sua lista. Se o cliente escrever de novo, volta para a fila.',
+      'Ela sai da sua lista. Se o cliente escrever de novo, volta para quem estava com ela (se estiver em atendimento).',
       () =>
         executar('Não foi possível resolver', async () => {
           await repository.resolverConversaChat(conversa.id);
@@ -641,9 +669,9 @@ function Conversa({ conversa, versao, ativa, minha, aoVoltar, aoMudar }: Convers
         )}
         {conversa.responsavelId != null && (
           <Botao
-            rotulo="Devolver à fila"
+            rotulo="Passar adiante"
             desabilitado={executando}
-            aoTocar={() => executar('Não foi possível devolver', () => repository.liberarConversaChat(conversa.id))}
+            aoTocar={() => executar('Não foi possível passar adiante', () => repository.liberarConversaChat(conversa.id))}
           />
         )}
         <Botao

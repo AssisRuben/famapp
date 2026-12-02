@@ -1,7 +1,7 @@
 import { LinhaPerformanceChat } from '../types/domain';
 import { formatBRLSemCentavos } from './format';
 
-export type GrupoMetrica = 'Velocidade' | 'Alertas' | 'Volume' | 'Fechamento' | 'Resultado';
+export type GrupoMetrica = 'Velocidade' | 'Alertas' | 'Distribuição' | 'Volume' | 'Fechamento' | 'Resultado';
 
 export interface MetricaChat {
   chave: string;
@@ -29,7 +29,8 @@ export function formatarMinutos(v: number): string {
 
 const proporcao = (parte: number, total: number) => (total > 0 ? (parte / total) * 100 : null);
 
-export function metricasChat(limiteMin: number): MetricaChat[] {
+export function metricasChat(limiteMin: number, repasseMin: number | null): MetricaChat[] {
+  const prazoRepasse = repasseMin != null ? `${repasseMin} min` : 'o prazo';
   return [
     {
       chave: 'noPrazo', grupo: 'Velocidade', rotulo: `Respondido em até ${limiteMin} min`, curto: `Até ${limiteMin} min`, principal: true,
@@ -61,6 +62,21 @@ export function metricasChat(limiteMin: number): MetricaChat[] {
     {
       chave: 'viraram', grupo: 'Alertas', rotulo: 'Ficaram sem resposta no dia', curto: 'Viraram o dia',
       ajuda: 'O dia acabou e o cliente não foi respondido.', valor: (l) => l.viraramDia, formatar: inteiro,
+    },
+    {
+      chave: 'recebidas', grupo: 'Distribuição', rotulo: 'Conversas recebidas', curto: 'Recebidas',
+      ajuda: 'Vieram automaticamente para a pessoa: cliente novo, fila, colega que saiu ou repasse.',
+      valor: (l) => l.recebidas, formatar: inteiro,
+    },
+    {
+      chave: 'repassadas', grupo: 'Distribuição', rotulo: `Passaram adiante sem resposta em ${prazoRepasse}`, curto: 'Repassadas',
+      ajuda: `Estavam com a pessoa e foram para um colega porque ninguém respondeu em ${prazoRepasse}.`,
+      valor: (l) => l.repassadas, formatar: inteiro,
+    },
+    {
+      chave: 'aproveitamento', grupo: 'Distribuição', rotulo: 'Recebidas que ficaram com a pessoa', curto: 'Ficaram',
+      ajuda: 'Das recebidas, quantas não passaram adiante por falta de resposta.',
+      valor: (l) => (l.recebidas > 0 ? proporcao(Math.max(l.recebidas - l.repassadas, 0), l.recebidas) : null), formatar: pct,
     },
     {
       chave: 'respostas', grupo: 'Volume', rotulo: 'Esperas respondidas', curto: 'Respostas',

@@ -96,6 +96,7 @@ import { codigosEmCampanhaValendo, sugerirCandidatos } from '../../lib/campanhas
 import { LinhaRpcAfinidade, mapearSugestoesAfinidade, resolverCodigosSeed } from '../../lib/afinidadeKits';
 import { rotuloSemana } from '../../lib/metas';
 import { todayISO } from '../../lib/format';
+import { withTimeout } from '../../lib/timeout';
 
 function round2(valor: number): number {
   return Math.round(valor * 100) / 100;
@@ -196,6 +197,14 @@ class SupabaseRepository implements DataRepository {
   }
 
   async logout(): Promise<void> {
+    // Sair do app = sair do atendimento: as conversas em andamento do
+    // vendedor vão para os colegas (chat_definir_plantao). Sem rede ou sem
+    // a migração, não segura o logout.
+    await withTimeout(
+      Promise.resolve(supabase.rpc('chat_definir_plantao', { p_ativo: false })),
+      5000,
+      'sem resposta'
+    ).catch(() => {});
     await supabase.auth.signOut();
   }
 
@@ -2268,6 +2277,7 @@ class SupabaseRepository implements DataRepository {
     const num = (v: unknown) => (v == null ? null : Number(v));
     return {
       limiteMin: r.limite_min,
+      repasseMin: r.repasse_min ?? null,
       gravandoDesde: r.gravando_desde ?? null,
       horas: r.horas ?? [],
       linhas: (r.linhas ?? []).map((l: any) => ({
@@ -2297,6 +2307,9 @@ class SupabaseRepository implements DataRepository {
         compraram: l.compraram,
         valor: Number(l.valor),
         margem: Number(l.margem),
+        // antes de migracao_chat_distribuicao.sql não vêm
+        recebidas: l.recebidas ?? 0,
+        repassadas: l.repassadas ?? 0,
       })),
     };
   }

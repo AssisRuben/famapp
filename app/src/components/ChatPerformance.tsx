@@ -14,7 +14,7 @@ import { colors } from '../theme/colors';
 import { ConversaChat, LinhaPerformanceChat, PerformanceChat } from '../types/domain';
 
 const LARGURA_TABELA = 900;
-const GRUPOS: GrupoMetrica[] = ['Velocidade', 'Alertas', 'Volume', 'Fechamento', 'Resultado'];
+const GRUPOS: GrupoMetrica[] = ['Velocidade', 'Alertas', 'Distribuição', 'Volume', 'Fechamento', 'Resultado'];
 // tiles do topo, na ordem de importância
 const TILES = ['noPrazo', 'primeira', 'alertas', 'viraram', 'conversas', 'resolvidas', 'compraram', 'margem'];
 
@@ -108,7 +108,10 @@ export function ChatPerformance({ ano, mes }: ChatPerformanceProps) {
     };
   }, [focado, carregarEsperando]);
 
-  const metricas = useMemo(() => metricasChat(dados?.limiteMin ?? 5), [dados?.limiteMin]);
+  const metricas = useMemo(
+    () => metricasChat(dados?.limiteMin ?? 5, dados?.repasseMin ?? null),
+    [dados?.limiteMin, dados?.repasseMin]
+  );
   const loja = dados?.linhas.find((l) => l.tipo === 'loja') ?? null;
   const minha = dados?.linhas.find((l) => l.chave === profile?.id) ?? null;
   const equipe = useMemo(

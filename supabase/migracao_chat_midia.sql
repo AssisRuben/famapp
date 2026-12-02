@@ -12,6 +12,16 @@
 -- A regra de só responder (prazo) vale igual: chat_exigir_prazo.
 -- ============================================================
 
+-- Com migracao_chat_distribuicao.sql instalada, rodar este arquivo de novo
+-- tiraria a distribuição da chegada de mensagem: para aqui.
+do $$
+begin
+  if exists (select 1 from information_schema.columns
+             where table_schema = 'public' and table_name = 'chat_config' and column_name = 'repasse_min') then
+    raise exception 'A distribuição já está instalada. Rode migracao_chat_distribuicao.sql, não este arquivo.';
+  end if;
+end $$;
+
 -- ---------- COLUNAS ----------
 alter table chat_mensagens add column if not exists midia_path text;
 alter table chat_mensagens add column if not exists midia_segundos integer;

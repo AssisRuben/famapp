@@ -1982,9 +1982,11 @@ class MockRepository implements DataRepository {
       respostas: 0, noPrazo: 0, primeiraMediana: null, tempoMedio: null, maiorEspera: null, aposAlerta: null, alertas: 0,
       alertasFila: 0, viraramDia: 0, mensagens: 0, audios: 0, fotos: 0, documentos: 0, falhas: 0, conversas: 0,
       conversasVinculadas: 0, clientes: 0, assumidas: 0, resolvidas: 0, reabertas: 0, compraram: 0, valor: 0, margem: 0,
+      recebidas: 0, repassadas: 0,
     };
     return delay({
       limiteMin: 5,
+      repasseMin: 3,
       gravandoDesde: todayISO(),
       horas: Array.from({ length: 24 }, (_, h) => (h < 8 || h > 21 ? 0 : 4 + ((h * 7) % 11))),
       linhas: [
@@ -1992,19 +1994,19 @@ class MockRepository implements DataRepository {
           ...zero, chave: 'loja', tipo: 'loja', nome: 'Loja', respostas: 42, noPrazo: 31, primeiraMediana: 3.4, tempoMedio: 4.8,
           maiorEspera: 72, aposAlerta: 3.1, alertas: 11, alertasFila: 6, viraramDia: 2, mensagens: 130, audios: 22, fotos: 15,
           documentos: 4, falhas: 1, conversas: 36, conversasVinculadas: 21, clientes: 20, assumidas: 30, resolvidas: 27, reabertas: 3,
-          compraram: 9, valor: 1240.5, margem: 402.1,
+          compraram: 9, valor: 1240.5, margem: 402.1, recebidas: 34, repassadas: 4,
         },
         {
           ...zero, chave: 'vendedor-101', tipo: 'pessoa', nome: 'JOÃO SILVA', respostas: 20, noPrazo: 17, primeiraMediana: 2.1,
           tempoMedio: 3.2, maiorEspera: 18, aposAlerta: 2, alertas: 2, viraramDia: 0, mensagens: 70, audios: 12, fotos: 8,
           documentos: 2, conversas: 19, conversasVinculadas: 12, clientes: 12, assumidas: 16, resolvidas: 15, reabertas: 1, compraram: 6,
-          valor: 820, margem: 270.4,
+          valor: 820, margem: 270.4, recebidas: 18, repassadas: 1,
         },
         {
           ...zero, chave: 'vendedor-102', tipo: 'pessoa', nome: 'MARIA DE SOUZA', respostas: 15, noPrazo: 9, primeiraMediana: 4.9,
           tempoMedio: 6.1, maiorEspera: 72, aposAlerta: 4.4, alertas: 3, viraramDia: 1, mensagens: 45, audios: 10, fotos: 7,
           documentos: 2, falhas: 1, conversas: 14, conversasVinculadas: 9, clientes: 9, assumidas: 14, resolvidas: 12, reabertas: 2,
-          compraram: 3, valor: 420.5, margem: 131.7,
+          compraram: 3, valor: 420.5, margem: 131.7, recebidas: 16, repassadas: 3,
         },
         { ...zero, chave: 'celular', tipo: 'celular', nome: 'Celular da loja', respostas: 7, noPrazo: 5, primeiraMediana: 3.8, tempoMedio: 5, maiorEspera: 14, mensagens: 15, conversas: 6 },
       ],

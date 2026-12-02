@@ -733,6 +733,38 @@ workflow "Performance do dia", a consulta ganha a coluna `resumo_whatsapp` e o n
 (erro ocasional do Relatório mensal). Vendedor não chama mais as métricas do
 gestor: no Relatório mensal, vê só o próprio WhatsApp e o da loja.
 
+### Distribuição das conversas (02/12/2026)
+
+Pedido dos vendedores. Recebe conversa quem é **vendedor** e está com
+"Estou em atendimento" ligado; o gestor fica de fora.
+
+- **A vez:** quem tem menos clientes esperando resposta; no empate, quem
+  recebeu há mais tempo (rodízio). Push na hora para quem recebeu.
+- **Cliente que volta:** fica com o último vendedor dele, se estiver ativo.
+- **Sem resposta em 3 min** (`chat_config.repasse_min`): passa para o próximo
+  ativo que ainda não teve essa espera. Quando todos já tiveram, fica com o
+  último e seguem os alertas de 5 e 10 min. Vale para toda mensagem do cliente
+  sem resposta, não só o primeiro contato.
+- **Desligou o botão ou saiu do app:** as conversas em andamento (esperando
+  resposta ou com mensagem hoje) vão para os ativos; sem ninguém, para a fila.
+- **Ligou o botão:** puxa o que está na fila esperando resposta.
+- **Passar adiante** (antes "Devolver à fila"): vai para outro ativo; sem
+  ninguém, fila.
+- Todos continuam vendo e respondendo tudo; o vendedor abre em "Minhas".
+- Conversa assumida pelo gestor não é redistribuída.
+
+Instalar: rodar `supabase/migracao_chat_distribuicao.sql` (depois da de
+performance) e publicar o app (OTA). Não muda nada no n8n: o repasse roda dentro
+de `chat_alertas_espera()`, que o workflow de alertas já chama a cada minuto, e o
+push sai do banco direto para o Expo (pg_net).
+
+Desligar sem desfazer: `update chat_config set distribuir = false where id = 1;`
+Outro prazo de repasse: `update chat_config set repasse_min = 5 where id = 1;`
+(`null` = sem repasse).
+
+Performance: grupo "Distribuição" no Relatório mensal (recebidas, repassadas
+sem resposta, % que ficou) e 📥/↪️ por vendedor no resumo das 22:20.
+
 ### Se algo não funcionar
 
 - Não chega: workflow "Receber" ativo? `chat_config.instancia` idêntica ao nome
