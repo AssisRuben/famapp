@@ -2442,8 +2442,10 @@ class SupabaseRepository implements DataRepository {
     if (error) throw new Error(error.message);
   }
 
-  async enviarTextoChat(conversaId: string, texto: string): Promise<void> {
-    await this.rpcChat('chat_enviar_texto', { p_conversa: Number(conversaId), p_texto: texto });
+  async enviarTextoChat(conversaId: string, texto: string): Promise<string | null> {
+    const { data, error } = await supabase.rpc('chat_enviar_texto', { p_conversa: Number(conversaId), p_texto: texto });
+    if (error) throw new Error(error.message);
+    return data == null ? null : String(data);
   }
 
   async novoCaminhoMidiaChat(extensao: string): Promise<string> {

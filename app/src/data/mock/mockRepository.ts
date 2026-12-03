@@ -1935,12 +1935,13 @@ class MockRepository implements DataRepository {
     return this.chatConversas.reduce((soma, c) => soma + c.naoLidas, 0);
   }
 
-  async enviarTextoChat(conversaId: string, texto: string): Promise<void> {
+  async enviarTextoChat(conversaId: string, texto: string): Promise<string | null> {
     const agora = new Date().toISOString();
+    const id = `m${Date.now()}`;
     this.chatMensagens[conversaId] = [
       ...(this.chatMensagens[conversaId] ?? []),
       {
-        id: `m${Date.now()}`, direcao: 'enviada', tipo: 'texto', texto, status: 'enviada', erro: null,
+        id, direcao: 'enviada', tipo: 'texto', texto, status: 'enviada', erro: null,
         nomeAutor: 'Você', criadoEm: agora, ...SEM_MIDIA_CHAT,
       },
     ];
@@ -1948,6 +1949,7 @@ class MockRepository implements DataRepository {
       ultimaMsgEm: agora, ultimaMsgTexto: texto, ultimaMsgDirecao: 'enviada', naoLidas: 0,
       esperandoDesde: null, esperaMin: null, atrasada: false,
     });
+    return id;
   }
 
   async novoCaminhoMidiaChat(extensao: string): Promise<string> {

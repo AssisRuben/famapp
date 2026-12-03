@@ -24,7 +24,16 @@ import { colors } from '../theme/colors';
 import { alertar, confirmar } from '../lib/alert';
 import { limparCacheVencido } from '../lib/cacheImagens';
 import { INTERVALO_RECARGA_MS, ouvirChat } from '../lib/chatNaoLidas';
-import { chaveMensagem, ehEnvioLocal, enviarMidia, removerEnvios, tentarEnvioDeNovo, useEnviosLocais } from '../lib/enviosChat';
+import {
+  chaveMensagem,
+  ehEnvioLocal,
+  enviarMidia,
+  enviarTexto,
+  envioNoBanco,
+  removerEnvios,
+  tentarEnvioDeNovo,
+  useEnviosLocais,
+} from '../lib/enviosChat';
 import { aplicar, reaproveitar } from '../lib/mesclar';
 import { suportaGravar } from '../lib/audioChat';
 import { ArquivoEscolhido, escolherFoto, escolherPdf, preCarregarUrls, suportaDocumento } from '../lib/midiaChat';
@@ -425,7 +434,6 @@ function Conversa({ conversa, versao, ativa, minha, painelAoLado, aoVoltar, aoMu
   const [erro, setErro] = useState<string | null>(null);
   const [limite, setLimite] = useState(PAGINA_MENSAGENS);
   const [texto, setTexto] = useState('');
-  const [enviando, setEnviando] = useState(false);
   const [executando, setExecutando] = useState(false);
   const [vinculando, setVinculando] = useState(false);
   const [fichaAberta, setFichaAberta] = useState(false);
@@ -494,29 +502,39 @@ function Conversa({ conversa, versao, ativa, minha, painelAoLado, aoVoltar, aoMu
     if (paths.length > 0) preCarregarUrls(paths);
   }, [mensagens]);
 
-  // Envios locais (voz/foto/PDF): o balão sai quando a mensagem do banco,
-  // com o mesmo arquivo, aparece.
+  // Envios locais (texto/voz/foto/PDF): o balão sai quando a mensagem do
+  // banco (mesmo id, ou mesmo arquivo) aparece.
   const todosEnvios = useEnviosLocais();
-  const noBanco = useMemo(() => new Set((mensagens ?? SEM_MENSAGENS).map((m) => m.midiaPath)), [mensagens]);
+  const idsBanco = useMemo(() => new Set((mensagens ?? SEM_MENSAGENS).map((m) => m.id)), [mensagens]);
+  const pathsBanco = useMemo(() => new Set((mensagens ?? SEM_MENSAGENS).map((m) => m.midiaPath)), [mensagens]);
   const locais = useMemo(
-    () => todosEnvios.filter((e) => e.conversaId === conversa.id && !(e.path && noBanco.has(e.path))),
-    [todosEnvios, noBanco, conversa.id]
+    () => todosEnvios.filter((e) => e.conversaId === conversa.id && !envioNoBanco(e, idsBanco, pathsBanco)),
+    [todosEnvios, idsBanco, pathsBanco, conversa.id]
   );
   useEffect(() => {
     removerEnvios(
       todosEnvios
-        .filter((e) => e.conversaId === conversa.id && e.path && noBanco.has(e.path))
+        .filter((e) => e.conversaId === conversa.id && envioNoBanco(e, idsBanco, pathsBanco))
         .map((e) => e.mensagem.id)
     );
-  }, [todosEnvios, noBanco, conversa.id]);
-  // já subiu: se o tempo real não avisar, busca
-  const aguardando = locais.some((e) => e.mensagem.status === 'pendente');
+  }, [todosEnvios, idsBanco, pathsBanco, conversa.id]);
+  // Mídia já subiu: se o tempo real não avisar, busca
+  const aguardando = locais.some((e) => e.input != null && e.mensagem.status === 'pendente');
   useEffect(() => {
     if (aguardando) {
       recarregar();
       aoMudar();
     }
   }, [aguardando]);
+  // Texto já gravado: busca só ele (o tempo real também traz) e a linha da lista
+  const textosGravados = locais.flatMap((e) => (e.input == null && e.idBanco ? [e.idBanco] : [])).join(',');
+  useEffect(() => {
+    if (!textosGravados) return;
+    aoMudarMensagens(
+      textosGravados.split(',').map((id): MudancaChat => ({ tipo: 'mensagem', id, conversaId: conversa.id, removida: false }))
+    );
+    aoMudar();
+  }, [textosGravados]);
 
   // Abrir = lida + registro de acesso (uma vez); com a conversa aberta,
   // cada mensagem nova também já conta como lida.
@@ -549,20 +567,14 @@ function Conversa({ conversa, versao, ativa, minha, painelAoLado, aoVoltar, aoMu
     }
   };
 
-  const enviar = async () => {
+  // Balão na hora e campo livre pra próxima: não espera o banco nem as
+  // recargas. Se falhar, o balão fica vermelho com "Tentar de novo" — o
+  // texto não se perde.
+  const enviar = () => {
     const limpo = texto.trim();
-    if (!limpo || enviando) return;
-    setEnviando(true);
-    try {
-      await repository.enviarTextoChat(conversa.id, limpo);
-      setTexto('');
-      await Promise.all([aoMudar(), recarregar()]);
-    } catch (e) {
-      // o texto fica no campo: ninguém perde o que digitou
-      alertar('Mensagem não enviada', mensagemErro(e));
-    } finally {
-      setEnviando(false);
-    }
+    if (!limpo) return;
+    setTexto('');
+    enviarTexto(conversa.id, limpo);
   };
 
   const escolher = async (escolha: () => Promise<ArquivoEscolhido | null>) => {
@@ -783,22 +795,18 @@ function Conversa({ conversa, versao, ativa, minha, painelAoLado, aoVoltar, aoMu
             multiline
             maxLength={4000}
           />
-          {!texto.trim() && !enviando && suportaGravar() ? (
+          {!texto.trim() && suportaGravar() ? (
             <Pressable style={styles.enviar} onPress={() => setGravando(true)} accessibilityLabel="Gravar áudio">
               <Ionicons name="mic" size={22} color={colors.white} />
             </Pressable>
           ) : (
             <Pressable
-              style={[styles.enviar, (!texto.trim() || enviando) && styles.desabilitado]}
+              style={[styles.enviar, !texto.trim() && styles.desabilitado]}
               onPress={enviar}
-              disabled={!texto.trim() || enviando}
+              disabled={!texto.trim()}
               accessibilityLabel="Enviar mensagem"
             >
-              {enviando ? (
-                <ActivityIndicator color={colors.white} size="small" />
-              ) : (
-                <Ionicons name="send" size={20} color={colors.white} />
-              )}
+              <Ionicons name="send" size={20} color={colors.white} />
             </Pressable>
           )}
         </View>
