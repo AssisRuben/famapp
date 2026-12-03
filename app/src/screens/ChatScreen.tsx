@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Animated,
   BackHandler,
+  Easing,
   FlatList,
   KeyboardAvoidingView,
   Modal,
@@ -46,6 +47,26 @@ import { ClienteBusca, ConversaChat, MensagemChat, MudancaChat, StatusChat } fro
 const LARGURA_DUAS_COLUNAS = 800;
 // E a partir daqui o painel do cliente fica ao lado da conversa.
 const LARGURA_TRES_COLUNAS = 1200;
+const LARGURA_PAINEL = 320;
+// Painel do cliente recolhido ou não: fica guardado no navegador, vale
+// para todas as conversas e sobrevive a recarregar a página.
+const CHAVE_PAINEL_RECOLHIDO = 'chat.painelRecolhido';
+
+function lerPainelRecolhido(): boolean {
+  try {
+    return Platform.OS === 'web' && globalThis.localStorage?.getItem(CHAVE_PAINEL_RECOLHIDO) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function guardarPainelRecolhido(recolhido: boolean) {
+  try {
+    if (Platform.OS === 'web') globalThis.localStorage?.setItem(CHAVE_PAINEL_RECOLHIDO, recolhido ? '1' : '0');
+  } catch {
+    // modo privado/sem espaço: só não lembra
+  }
+}
 const PAGINA_MENSAGENS = 50;
 const SEM_MENSAGENS: MensagemChat[] = [];
 
@@ -147,6 +168,13 @@ export function ChatScreen() {
   const [filtro, setFiltro] = useState<Filtro>(profile?.role === 'vendedor' ? 'minhas' : 'todas');
   const [busca, setBusca] = useState('');
   const [abertaId, setAbertaId] = useState<string | null>(null);
+  const [painelRecolhido, setPainelRecolhido] = useState(lerPainelRecolhido);
+  const alternarPainel = useCallback(() => {
+    setPainelRecolhido((r) => {
+      guardarPainelRecolhido(!r);
+      return !r;
+    });
+  }, []);
   // sobe a cada recarga completa; a conversa aberta recarrega junto
   const [versao, setVersao] = useState(0);
   const enfileirar = usarFila();
@@ -431,6 +459,8 @@ export function ChatScreen() {
       ativa={focado}
       minha={minha(aberta)}
       painelAoLado={painelAoLado}
+      painelRecolhido={painelRecolhido}
+      aoAlternarPainel={alternarPainel}
       aoVoltar={duasColunas ? null : () => setAbertaId(null)}
       aoMudar={() => atualizarConversas([aberta.id], [])}
     />
@@ -453,11 +483,23 @@ interface ConversaProps {
   ativa: boolean;
   minha: boolean;
   painelAoLado: boolean;
+  painelRecolhido: boolean;
+  aoAlternarPainel: () => void;
   aoVoltar: (() => void) | null;
   aoMudar: () => Promise<void>;
 }
 
-function Conversa({ conversa, versao, ativa, minha, painelAoLado, aoVoltar, aoMudar }: ConversaProps) {
+function Conversa({
+  conversa,
+  versao,
+  ativa,
+  minha,
+  painelAoLado,
+  painelRecolhido,
+  aoAlternarPainel,
+  aoVoltar,
+  aoMudar,
+}: ConversaProps) {
   const [mensagens, setMensagens] = useState<MensagemChat[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [limite, setLimite] = useState(PAGINA_MENSAGENS);
@@ -731,6 +773,18 @@ function Conversa({ conversa, versao, ativa, minha, painelAoLado, aoVoltar, aoMu
     />
   );
 
+  // Gaveta do painel: a largura desliza entre 0 e LARGURA_PAINEL; o
+  // conteúdo fica com largura fixa por dentro (não se espreme no meio).
+  const larguraPainel = useRef(new Animated.Value(painelRecolhido ? 0 : LARGURA_PAINEL)).current;
+  useEffect(() => {
+    Animated.timing(larguraPainel, {
+      toValue: painelRecolhido ? 0 : LARGURA_PAINEL,
+      duration: 240,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [painelRecolhido, larguraPainel]);
+
   const corpo = (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <View style={styles.cabecalho}>
@@ -955,7 +1009,19 @@ function Conversa({ conversa, versao, ativa, minha, painelAoLado, aoVoltar, aoMu
   return (
     <View style={[styles.flex, styles.comPainel]}>
       {corpo}
-      <View style={styles.colunaPainel}>{painel}</View>
+      <Animated.View style={[styles.gaveta, { width: larguraPainel }]}>
+        <View style={styles.gavetaConteudo} pointerEvents={painelRecolhido ? 'none' : 'auto'}>
+          <View style={styles.colunaPainel}>{painel}</View>
+        </View>
+        <Pressable
+          onPress={aoAlternarPainel}
+          style={(estado) => [styles.alca, (estado as { hovered?: boolean }).hovered && styles.alcaHover]}
+          accessibilityRole="button"
+          accessibilityLabel={painelRecolhido ? 'Mostrar os dados do cliente' : 'Recolher os dados do cliente'}
+        >
+          <Ionicons name={painelRecolhido ? 'chevron-back' : 'chevron-forward'} size={14} color={colors.navy} />
+        </Pressable>
+      </Animated.View>
     </View>
   );
 }
@@ -1266,10 +1332,33 @@ const styles = StyleSheet.create({
   },
   colunaConversa: { flex: 1 },
   comPainel: { flexDirection: 'row' },
+  gaveta: { flexGrow: 0, flexShrink: 0, zIndex: 2 },
+  // conteúdo preso à direita: ao fechar, ele sai deslizando pela borda
+  gavetaConteudo: { flex: 1, overflow: 'hidden', alignItems: 'flex-end' },
+  alca: {
+    position: 'absolute',
+    left: -16,
+    top: '50%',
+    marginTop: -32,
+    width: 16,
+    height: 64,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderTopLeftRadius: 8,
+    borderBottomLeftRadius: 8,
+    borderWidth: 1,
+    borderRightWidth: 0,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+    shadowColor: '#000',
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    shadowOffset: { width: -1, height: 0 },
+  },
+  alcaHover: { backgroundColor: '#E8EEF7' },
   colunaPainel: {
-    flexGrow: 0,
-    flexShrink: 0,
-    flexBasis: 320,
+    flex: 1,
+    width: LARGURA_PAINEL,
     borderLeftWidth: 1,
     borderLeftColor: colors.border,
     backgroundColor: colors.white,
