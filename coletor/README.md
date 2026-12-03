@@ -626,14 +626,18 @@ responsável é só etiqueta.
 
 ### Instalação, nesta ordem
 
-1. **Instância:** "Assis Rubens" (decisão do usuário, 30/11/2026), conectada.
-   É a mesma dos relatórios em grupo — grupos não entram no chat. Servidor
-   atual: Evolution 2.3.8 (v2, formato usado nos workflows).
+1. **Instância:** "Farmacia Principal" (sem acento; é o valor de
+   `chat_config.instancia`). Até 02/12/2026 o chat usava "Assis Rubens", que
+   continua sendo a dos relatórios em grupo e a de `evolution_verificar_whatsapp`.
+   A migração ainda preenche "Assis Rubens" quando `instancia` está vazia:
+   numa instalação nova, ajustar com
+   `update chat_config set instancia = 'Farmacia Principal' where id = 1;`.
+   Servidor atual: Evolution 2.3.8 (v2, formato usado nos workflows).
 2. **Migração:** rodar `supabase/migracao_chat_whatsapp.sql` no SQL Editor.
 3. **n8n:** criar a credencial Header Auth `Chat Webhook Secret` (Name
    `x-chat-secret`, Value = segredo longo e aleatório), importar os dois
    workflows e reapontar as credenciais. A chave em `Header Auth Evolution`
-   precisa ter acesso à instância "Assis Rubens". Ativar os dois.
+   precisa ter acesso à instância "Farmacia Principal". Ativar os dois.
 4. **Configuração**, no SQL Editor (nunca no repo). A instância já vem
    preenchida pela migração; faltam o endereço e o segredo do n8n:
 
@@ -643,10 +647,10 @@ responsável é só etiqueta.
      n8n_segredo = 'O_MESMO_SEGREDO';
    ```
 
-5. **Webhook da Evolution.** Antes, consultar `GET /webhook/find/Assis%20Rubens`
+5. **Webhook da Evolution.** Antes, consultar `GET /webhook/find/Farmacia%20Principal`
    (header `apikey`): a Evolution guarda um webhook por instância e o `set`
    SUBSTITUI o atual. Se já houver um em uso, parar e decidir como repassar os
-   eventos aos dois. Se não houver: `POST /webhook/set/Assis%20Rubens`, com o
+   eventos aos dois. Se não houver: `POST /webhook/set/Farmacia%20Principal`, com o
    header `apikey`:
 
    ```json
@@ -779,6 +783,15 @@ sem n8n; lê as mesmas views das telas de clientes.
 
 - Não chega: workflow "Receber" ativo? `chat_config.instancia` idêntica ao nome
   na Evolution (maiúsculas e espaços contam)? O segredo é o mesmo nos dois lados?
+  Ver as Executions do "Receber" (só as com erro ficam guardadas). Entre 02/12 às
+  15:54 e 03/12/2026, uma edição à mão no nó "Normalizar evento" apagou a `}`
+  que fecha o `for` (SyntaxError "Unexpected token ')'"), e tudo o que chegou se
+  perdeu. Ao editar esse nó no n8n, trazer a mudança para
+  `chat_whatsapp_receber.n8n.json`.
+- Separar banco de n8n sem gravar nada: rodar no SQL Editor
+  `chat_processar_eventos()` com uma mensagem de teste dentro de um `do $$`
+  que termina em `raise exception` (o erro final desfaz tudo e não sai push).
+  Se o banco aceitar, o defeito está no n8n ou na Evolution.
 - Não sai na hora, mas sai em até 1 min: conferir `chat_segredos` e
   `select * from net._http_response order by created desc limit 5;`
 - Erro no balão: o texto vem do nó "Interpretar resposta" do workflow "Enviar".
