@@ -300,6 +300,16 @@ export function ChatScreen() {
   const visiveis = useMemo(() => {
     const termo = busca.trim().toLowerCase();
     const digitos = termo.replace(/\D/g, '');
+    // Sem resposta sempre no topo, quem espera há mais tempo primeiro
+    // (pedido dos vendedores, 03/12/2026: respondendo outras, a que
+    // esperava descia na rolagem). Depois, as demais pela mais recente.
+    const porPrioridade = (a: ConversaChat, b: ConversaChat) => {
+      const ea = esperando(a);
+      const eb = esperando(b);
+      if (ea !== eb) return ea ? -1 : 1;
+      if (ea) return (a.esperandoDesde ?? '').localeCompare(b.esperandoDesde ?? '');
+      return porRecentes(a, b);
+    };
     return conversas.filter((c) => {
       if (filtro === 'esperando' && !esperando(c)) return false;
       if (filtro === 'fila' && !naFila(c)) return false;
@@ -309,7 +319,7 @@ export function ChatScreen() {
         `${c.nomeCliente ?? ''} ${c.nomeWhatsapp ?? ''}`.toLowerCase().includes(termo) ||
         (digitos.length >= 3 && (c.telefone ?? '').includes(digitos))
       );
-    });
+    }).sort(porPrioridade);
   }, [conversas, filtro, busca, profile?.id]);
 
   const abrir = (c: ConversaChat) => setAbertaId(c.id);
