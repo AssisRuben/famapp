@@ -13,7 +13,7 @@
       "parameters": {
         "width": 900,
         "height": 400,
-        "content": "## Chat WhatsApp - enviar e vigia\n\nTexto, voz, foto e PDF. O download do que chega fica em \"Chat WhatsApp - Midia\". Pre-requisito: `supabase/migracao_chat_midia.sql`.\n\n**Credenciais:** \"Supabase Postgres\", \"Chat Webhook Secret\" (Aviso do banco), \"Evolution Assis\" (tipo Evolution API) e \"Supabase account\" (tipo Supabase API, chave service_role do projeto ggzuchqfepjbsyadfcnk, so em `Assinar link`).\n\n- 1 mensagem por conversa de cada vez (mantem a ordem).\n- Falha de envio NAO reenvia sozinha. Regra dos 30 dias validada no banco.\n- Execucoes com sucesso nao ficam no historico (LGPD).\n- Vigia (5 min): fora ha mais de 5 min = 1 push pros gestores por queda."
+        "content": "## Chat WhatsApp - enviar e vigia\n\nTexto, voz, foto e PDF. O download do que chega fica em \"Chat WhatsApp - Midia\". Pre-requisito: `supabase/migracao_chat_midia.sql`.\n\n**Credenciais:** \"Supabase Postgres\", \"Chat Webhook Secret\" (Aviso do banco), \"Evolution API\" (tipo Evolution API) e \"Supabase account\" (tipo Supabase API, chave service_role do projeto ggzuchqfepjbsyadfcnk, so em `Assinar link`).\n\n- 1 mensagem por conversa de cada vez (mantem a ordem). Mensagens seguidas: \"Mais uma rodada?\" volta para \"Separar mensagens\" com a proxima de cada conversa (ate 5 rodadas; requer `supabase/migracao_chat_envio_rapido.sql`).\n- Resposta em cima de outra mensagem: \"quoted\" da Evolution (requer `supabase/migracao_chat_responder.sql`).\n- Falha de envio NAO reenvia sozinha. Regra dos 30 dias validada no banco.\n- Execucoes com sucesso nao ficam no historico (LGPD).\n- Vigia (5 min): fora ha mais de 5 min = 1 push pros gestores por queda."
       }
     },
     {
@@ -75,7 +75,8 @@
       },
       "credentials": {
         "postgres": {
-          "name": "Supabase Postgres"
+          "id": "9t6rgLcdLo6XJ7Tw",
+          "name": "Postgres account"
         }
       }
     },
@@ -110,7 +111,7 @@
         "nodeCredentialType": "evolutionApi",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ number: $json.numero, text: $json.texto }) }}",
+        "jsonBody": "={{ JSON.stringify({ number: $json.numero, text: $json.texto, ...($json.resposta ? { quoted: { key: { id: $json.resposta.id, remoteJid: $json.numero, fromMe: $json.resposta.de_mim }, message: { conversation: $json.resposta.texto || ' ' } } } : {}) }) }}",
         "options": {
           "timeout": 30000,
           "batching": {
@@ -130,8 +131,7 @@
       },
       "credentials": {
         "evolutionApi": {
-          "id": "4KHj6VZl0o9j7a3Y",
-          "name": "Evolution Assis"
+          "name": "Evolution API"
         }
       },
       "onError": "continueRegularOutput"
@@ -167,12 +167,51 @@
       },
       "credentials": {
         "postgres": {
-          "name": "Supabase Postgres"
+          "id": "9t6rgLcdLo6XJ7Tw",
+          "name": "Postgres account"
         }
       },
       "retryOnFail": true,
       "maxTries": 5,
       "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Mensagens seguidas: depois de confirmar uma rodada, ja pega a proxima\n// aqui mesmo, sem esperar o banco acordar o n8n de novo. No maximo 5\n// rodadas: o ramo de midia so roda depois que este termina.\nreturn $runIndex < 5 ? $input.all() : [];"
+      },
+      "id": "mais-rodada",
+      "name": "Mais uma rodada?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select chat_reivindicar_textos() as r;",
+        "options": {}
+      },
+      "id": "proximos-textos",
+      "name": "Próximos textos",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1440,
+        440
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "9t6rgLcdLo6XJ7Tw",
+          "name": "Postgres account"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "notes": "Função de supabase/migracao_chat_envio_rapido.sql. Se der erro, segue sem rodada extra (Separar mensagens recebe 0 itens) e o ramo de mídia roda normal."
     },
     {
       "id": "separar-m",
@@ -243,7 +282,7 @@
       "parameters": {
         "language": "javaScript",
         "mode": "runOnceForAllItems",
-        "jsCode": "// Link temporario (10 min) -> corpo que a Evolution espera. Quem ficou sem\n// link nao passa daqui: vai pro \"Links com falha\".\nconst base = 'https://ggzuchqfepjbsyadfcnk.supabase.co/storage/v1';\nconst links = $input.all();\nconst saida = [];\n$('Separar mídias a enviar').all().forEach((e, i) => {\n  const m = e.json;\n  const caminho = links[i]?.json?.body?.signedURL;\n  if (!caminho) return;\n  const url = base + caminho;\n  const voz = m.tipo === 'audio';\n  saida.push({ json: {\n    id: m.id, instancia: m.instancia, rota: voz ? 'sendWhatsAppAudio' : 'sendMedia',\n    corpo: voz\n      ? { number: m.numero, audio: url, encoding: true }\n      : {\n          number: m.numero, mediatype: m.tipo === 'imagem' ? 'image' : 'document', mimetype: m.mime, media: url,\n          fileName: m.nome || (m.tipo === 'imagem' ? 'foto.' + (m.mime === 'image/png' ? 'png' : 'jpg') : 'documento.pdf'),\n          ...(m.texto ? { caption: m.texto } : {}),\n        },\n  } });\n});\nreturn saida;"
+        "jsCode": "// Link temporario (10 min) -> corpo que a Evolution espera. Quem ficou sem\n// link nao passa daqui: vai pro \"Links com falha\".\nconst base = 'https://ggzuchqfepjbsyadfcnk.supabase.co/storage/v1';\nconst links = $input.all();\nconst saida = [];\n$('Separar mídias a enviar').all().forEach((e, i) => {\n  const m = e.json;\n  const caminho = links[i]?.json?.body?.signedURL;\n  if (!caminho) return;\n  const url = base + caminho;\n  const voz = m.tipo === 'audio';\n  // resposta em cima de outra mensagem (o banco so manda se ela ja tem wa_id)\n  const citar = m.resposta\n    ? { quoted: { key: { id: m.resposta.id, remoteJid: m.numero, fromMe: m.resposta.de_mim }, message: { conversation: m.resposta.texto || ' ' } } }\n    : {};\n  saida.push({ json: {\n    id: m.id, instancia: m.instancia, rota: voz ? 'sendWhatsAppAudio' : 'sendMedia',\n    corpo: voz\n      ? { number: m.numero, audio: url, encoding: true, ...citar }\n      : {\n          number: m.numero, mediatype: m.tipo === 'imagem' ? 'image' : 'document', mimetype: m.mime, media: url,\n          fileName: m.nome || (m.tipo === 'imagem' ? 'foto.' + (m.mime === 'image/png' ? 'png' : 'jpg') : 'documento.pdf'),\n          ...(m.texto ? { caption: m.texto } : {}),\n          ...citar,\n        },\n  } });\n});\nreturn saida;"
       }
     },
     {
@@ -282,8 +321,7 @@
       },
       "credentials": {
         "evolutionApi": {
-          "id": "4KHj6VZl0o9j7a3Y",
-          "name": "Evolution Assis"
+          "name": "Evolution API"
         }
       },
       "onError": "continueRegularOutput"
@@ -319,7 +357,8 @@
       },
       "credentials": {
         "postgres": {
-          "name": "Supabase Postgres"
+          "id": "9t6rgLcdLo6XJ7Tw",
+          "name": "Postgres account"
         }
       },
       "retryOnFail": true,
@@ -357,7 +396,8 @@
       },
       "credentials": {
         "postgres": {
-          "name": "Supabase Postgres"
+          "id": "9t6rgLcdLo6XJ7Tw",
+          "name": "Postgres account"
         }
       },
       "retryOnFail": true,
@@ -400,7 +440,8 @@
       },
       "credentials": {
         "postgres": {
-          "name": "Supabase Postgres"
+          "id": "9t6rgLcdLo6XJ7Tw",
+          "name": "Postgres account"
         }
       }
     },
@@ -446,8 +487,7 @@
       },
       "credentials": {
         "evolutionApi": {
-          "id": "4KHj6VZl0o9j7a3Y",
-          "name": "Evolution Assis"
+          "name": "Evolution API"
         }
       },
       "onError": "continueRegularOutput"
@@ -483,7 +523,8 @@
       },
       "credentials": {
         "postgres": {
-          "name": "Supabase Postgres"
+          "id": "9t6rgLcdLo6XJ7Tw",
+          "name": "Postgres account"
         }
       }
     },
@@ -736,6 +777,39 @@
         [
           {
             "node": "Enviar push (Expo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirmar no Supabase": {
+      "main": [
+        [
+          {
+            "node": "Mais uma rodada?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mais uma rodada?": {
+      "main": [
+        [
+          {
+            "node": "Próximos textos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Próximos textos": {
+      "main": [
+        [
+          {
+            "node": "Separar mensagens",
             "type": "main",
             "index": 0
           }

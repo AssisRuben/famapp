@@ -2426,6 +2426,12 @@ class SupabaseRepository implements DataRepository {
       midiaSegundos: r.midia_segundos ?? null,
       midiaStatus: r.midia_status ?? null,
       midiaNome: r.midia_nome ?? null,
+      // ?? null: antes da migracao_chat_responder.sql a view não tem isto
+      respostaId: r.resposta_de == null ? null : String(r.resposta_de),
+      respostaDirecao: r.resposta_direcao ?? null,
+      respostaTipo: r.resposta_tipo ?? null,
+      respostaTexto: r.resposta_texto ?? null,
+      respostaAutor: r.resposta_autor ?? null,
     };
   }
 
@@ -2442,8 +2448,13 @@ class SupabaseRepository implements DataRepository {
     if (error) throw new Error(error.message);
   }
 
-  async enviarTextoChat(conversaId: string, texto: string): Promise<string | null> {
-    const { data, error } = await supabase.rpc('chat_enviar_texto', { p_conversa: Number(conversaId), p_texto: texto });
+  async enviarTextoChat(conversaId: string, texto: string, respostaId?: string | null): Promise<string | null> {
+    // p_resposta só quando houver: assim o envio comum não depende da migração nova
+    const { data, error } = await supabase.rpc('chat_enviar_texto', {
+      p_conversa: Number(conversaId),
+      p_texto: texto,
+      ...(respostaId ? { p_resposta: Number(respostaId) } : {}),
+    });
     if (error) throw new Error(error.message);
     return data == null ? null : String(data);
   }
@@ -2472,6 +2483,7 @@ class SupabaseRepository implements DataRepository {
       p_texto: input.texto || null,
       p_segundos: input.segundos ?? null,
       p_nome: input.nome ?? null,
+      ...(input.respostaId ? { p_resposta: Number(input.respostaId) } : {}),
     });
   }
 

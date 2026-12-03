@@ -434,10 +434,15 @@ begin
       n := n + 1; continue;
     end if;
 
-    insert into chat_mensagens (conversa_id, direcao, tipo, texto, wa_id, status, criado_em, midia_status)
+    -- midia_segundos (02/12/2026): duração que o WhatsApp manda no áudio
+    -- (audioMessage.seconds, campo "segundos" do Receber); sem ele, o
+    -- balão mostrava 0:00 até tocar.
+    insert into chat_mensagens (conversa_id, direcao, tipo, texto, wa_id, status, criado_em, midia_status, midia_segundos)
     values (v_conv, case when v_mim then 'enviada' else 'recebida' end, v_tipo, v_texto, v_wa,
             case when v_mim then 'enviada' else 'recebida' end, v_ts,
-            case when chat_tem_midia(v_tipo) then 'pendente' end);
+            case when chat_tem_midia(v_tipo) then 'pendente' end,
+            case when v_tipo = 'audio' and e->>'segundos' ~ '^\d{1,6}$'
+                 then greatest(1, least((e->>'segundos')::integer, 3600)) end);
 
     update chat_conversas set
       nome_whatsapp = case when v_mim then nome_whatsapp else coalesce(nullif(e->>'nome', ''), nome_whatsapp) end,

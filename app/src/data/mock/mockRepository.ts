@@ -117,7 +117,16 @@ const OFERTA_COMPLEMENTAR_DIARIA_KEY = '@farmapp/oferta_complementar_diaria';
 const CONTATOS_CLIENTES_KEY = '@farmapp/contatos_clientes';
 const PRODUTOS_EM_FALTA_KEY = '@farmapp/produtos_em_falta';
 const PENDENCIAS_KEY = '@farmapp/pendencias';
-const SEM_MIDIA_CHAT = { midiaPath: null, midiaSegundos: null, midiaStatus: null, midiaNome: null } as const;
+const SEM_MIDIA_CHAT = {
+  midiaPath: null, midiaSegundos: null, midiaStatus: null, midiaNome: null,
+  respostaId: null, respostaDirecao: null, respostaTipo: null, respostaTexto: null, respostaAutor: null,
+} as const;
+// Campos da citada, a partir da mensagem respondida (mock).
+function citadaMock(lista: MensagemChat[], respostaId?: string | null) {
+  const q = respostaId ? lista.find((m) => m.id === respostaId) : undefined;
+  if (!q) return {};
+  return { respostaId: q.id, respostaDirecao: q.direcao, respostaTipo: q.tipo, respostaTexto: q.texto, respostaAutor: q.nomeAutor };
+}
 const NOME_MIDIA_CHAT = { audio: '🎤 Áudio', imagem: '📷 Imagem', documento: '📄 Documento' } as const;
 const COMPRAS_CLASSIFICACOES_KEY = '@farmapp/compras_classificacoes';
 const CARTEIRA_CLIENTES_KEY = '@farmapp/carteira_clientes';
@@ -1935,7 +1944,7 @@ class MockRepository implements DataRepository {
     return this.chatConversas.reduce((soma, c) => soma + c.naoLidas, 0);
   }
 
-  async enviarTextoChat(conversaId: string, texto: string): Promise<string | null> {
+  async enviarTextoChat(conversaId: string, texto: string, respostaId?: string | null): Promise<string | null> {
     const agora = new Date().toISOString();
     const id = `m${Date.now()}`;
     this.chatMensagens[conversaId] = [
@@ -1943,6 +1952,7 @@ class MockRepository implements DataRepository {
       {
         id, direcao: 'enviada', tipo: 'texto', texto, status: 'enviada', erro: null,
         nomeAutor: 'Você', criadoEm: agora, ...SEM_MIDIA_CHAT,
+        ...citadaMock(this.chatMensagens[conversaId] ?? [], respostaId),
       },
     ];
     this.alterarConversaChat(conversaId, {
@@ -1967,6 +1977,8 @@ class MockRepository implements DataRepository {
         id: `m${Date.now()}`, direcao: 'enviada', tipo, texto: input.texto || null, status: 'enviada', erro: null,
         nomeAutor: 'Você', criadoEm: agora, midiaPath: path, midiaSegundos: input.segundos ?? null,
         midiaStatus: 'pronta', midiaNome: input.nome ?? null,
+        respostaId: null, respostaDirecao: null, respostaTipo: null, respostaTexto: null, respostaAutor: null,
+        ...citadaMock(this.chatMensagens[conversaId] ?? [], input.respostaId),
       },
     ];
     this.alterarConversaChat(conversaId, {

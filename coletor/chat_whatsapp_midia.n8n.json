@@ -13,7 +13,7 @@
       "parameters": {
         "width": 860,
         "height": 340,
-        "content": "## Chat WhatsApp - midia (baixar o que chega)\n\nVoz, foto, video, documento e figurinha: baixa da Evolution, guarda no bucket privado \"chat\" (ate 16 MB) e o app mostra. Pre-requisito: `supabase/migracao_chat_midia.sql`.\n\n**Credenciais:** \"Supabase Postgres\" (3 nos), \"Chat Webhook Secret\" (Aviso de midia), \"Evolution Assis\" (Baixar da Evolution) e \"Supabase account\" (Guardar no Storage, service_role).\n\n- Fluxo separado do Enviar: download nao espera resposta saindo. Baixa 3 em paralelo.\n- Ate 5 tentativas; depois o app mostra \"veja no celular da loja\".\n- `cache-control`: 1 h no navegador (sem isso o Supabase assume no-cache e baixa de novo a cada exibicao).\n- Se o Enviar publicado ainda tiver o no \"Reivindicar midias\", apagar o no la."
+        "content": "## Chat WhatsApp - midia (baixar o que chega)\n\nVoz, foto, video, documento e figurinha: baixa da Evolution, guarda no bucket privado \"chat\" (ate 16 MB) e o app mostra. Pre-requisito: `supabase/migracao_chat_midia.sql`.\n\n**Credenciais:** \"Postgres account\" (3 nos), \"Chat Webhook Secret\" (Aviso de midia), \"Evolution API\" (Baixar da Evolution) e \"Supabase account\" (Guardar no Storage, service_role).\n\n- Fluxo separado do Enviar: download nao espera resposta saindo. Baixa 3 em paralelo.\n- Ate 5 tentativas; depois o app mostra \"veja no celular da loja\".\n- `cache-control`: 1 h no navegador (sem isso o Supabase assume no-cache e baixa de novo a cada exibicao).\n- Se o Enviar publicado ainda tiver o no \"Reivindicar midias\", apagar o no la."
       }
     },
     {
@@ -75,7 +75,8 @@
       },
       "credentials": {
         "postgres": {
-          "name": "Supabase Postgres"
+          "id": "9t6rgLcdLo6XJ7Tw",
+          "name": "Postgres account"
         }
       }
     },
@@ -124,8 +125,7 @@
       },
       "credentials": {
         "evolutionApi": {
-          "id": "4KHj6VZl0o9j7a3Y",
-          "name": "Evolution Assis"
+          "name": "Evolution API"
         }
       },
       "onError": "continueRegularOutput"
@@ -244,7 +244,8 @@
       },
       "credentials": {
         "postgres": {
-          "name": "Supabase Postgres"
+          "id": "9t6rgLcdLo6XJ7Tw",
+          "name": "Postgres account"
         }
       },
       "retryOnFail": true,
@@ -282,7 +283,8 @@
       },
       "credentials": {
         "postgres": {
-          "name": "Supabase Postgres"
+          "id": "9t6rgLcdLo6XJ7Tw",
+          "name": "Postgres account"
         }
       },
       "retryOnFail": true,

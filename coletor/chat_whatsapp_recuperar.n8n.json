@@ -1,0 +1,250 @@
+{
+  "name": "Chat WhatsApp - Recuperar mensagens (uso unico)",
+  "nodes": [
+    {
+      "id": "nota",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -340,
+        100
+      ],
+      "parameters": {
+        "width": 900,
+        "height": 300,
+        "content": "## Chat WhatsApp - recuperar mensagens (uso unico, manual)\n\nBusca na Evolution as mensagens do periodo (nó `Período`, DESDE) e reenvia pelo proprio webhook do Receber, com o segredo de `chat_segredos`. Passa pelo mesmo Normalizar/Gravar de sempre; o que ja esta no banco e ignorado (wa_id), entao pode rodar de novo sem duplicar.\n\nAntes de rodar: no nó `Buscar na Evolution` escolha a credencial da Evolution que funciona (Evolution API); no `Ler configuração`, a do Supabase.\n\nO resultado esta no `Resumo`. Os nós `Ler configuração` e `Mandar ao Receber` mostram o segredo e o texto dos clientes: nao tirar print. Nao publicar; pode apagar depois."
+      }
+    },
+    {
+      "id": "manual",
+      "name": "Executar",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -320,
+        460
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "config",
+      "name": "Ler configuração",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        -100,
+        460
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select c.instancia, s.n8n_segredo from chat_config c, chat_segredos s where c.id = 1 and s.id = 1;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "9t6rgLcdLo6XJ7Tw",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "periodo",
+      "name": "Período",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        120,
+        460
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Periodo a recuperar (horario de Brasilia). Ajuste DESDE se precisar.\nconst DESDE = '2026-12-03T12:00:00-03:00';\nconst c = $('Ler configuração').first().json;\nif (!c.instancia) throw new Error('Falta a instância em chat_config.');\nif (!c.n8n_segredo) throw new Error('Falta n8n_segredo em chat_segredos.');\nconst desde = new Date(DESDE);\nconst ate = new Date();\nif (isNaN(desde) || desde >= ate) throw new Error('DESDE inválido: ' + DESDE);\nreturn [{ json: { instancia: c.instancia, desde: desde.toISOString(), ate: ate.toISOString() } }];"
+      }
+    },
+    {
+      "id": "buscar",
+      "name": "Buscar na Evolution",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        340,
+        460
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://automacao-evolution-api.xwew8a.easypanel.host/chat/findMessages/{{ encodeURIComponent($json.instancia) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "evolutionApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ where: { messageTimestamp: { gte: $json.desde, lte: $json.ate } }, page: 1, offset: 5000 }) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "evolutionApi": {
+          "name": "Evolution API"
+        }
+      }
+    },
+    {
+      "id": "separar",
+      "name": "Separar em lotes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        460
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Resposta da Evolution: { messages: { total, pages, currentPage, records } },\n// mais recentes primeiro. Filtra o periodo aqui tambem (se a versao da\n// Evolution ignorar o filtro, nada fora do periodo passa) e manda em\n// ordem cronologica, em lotes, no mesmo formato do webhook.\nconst POR_PAGINA = 5000, LOTE = 50;\nconst r = $input.first().json ?? {};\nconst http = Number(r.statusCode ?? 0);\nif (http !== 200) throw new Error('A Evolution respondeu HTTP ' + http + ' ao buscar as mensagens: '\n  + JSON.stringify(r.body ?? '').slice(0, 300) + (http === 401 ? ' (credencial do nó \"Buscar na Evolution\")' : ''));\nconst p = $('Período').first().json;\nconst ini = Math.floor(new Date(p.desde).getTime() / 1000);\nconst fim = Math.ceil(new Date(p.ate).getTime() / 1000);\nconst pag = r.body?.messages ?? {};\nconst todos = Array.isArray(pag.records) ? pag.records : [];\nconst ts = (m) => Number(m.messageTimestamp?.low ?? m.messageTimestamp) || 0;\n// pagina cheia e a mais antiga ainda dentro do periodo = pode faltar mensagem\nif (todos.length >= POR_PAGINA && Math.min(...todos.map(ts)) >= ini) {\n  throw new Error('Mais de ' + POR_PAGINA + ' mensagens no período: diminua o período (DESDE no nó \"Período\") e rode em partes.');\n}\nconst lista = todos.filter((m) => m?.key?.id && ts(m) >= ini && ts(m) <= fim).sort((a, b) => ts(a) - ts(b));\nif (!lista.length) throw new Error('A Evolution não devolveu mensagens entre ' + p.desde + ' e ' + p.ate\n  + ' (total informado: ' + (pag.total ?? '?') + '). Se for 0, ela não está guardando mensagens no banco dela.');\nconst lotes = [];\nfor (let i = 0; i < lista.length; i += LOTE) {\n  const data = lista.slice(i, i + LOTE);\n  lotes.push({ json: { lote: lotes.length + 1, mensagens: data.length,\n    corpo: { event: 'messages.upsert', instance: p.instancia, data } } });\n}\nreturn lotes;"
+      }
+    },
+    {
+      "id": "mandar",
+      "name": "Mandar ao Receber",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        780,
+        460
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://automacao-n8n.xwew8a.easypanel.host/webhook/chat-whatsapp-receber",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-chat-secret",
+              "value": "={{ $('Ler configuração').first().json.n8n_segredo }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.corpo) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 500
+            }
+          },
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "resumo",
+      "name": "Resumo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        460
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const lotes = $('Separar em lotes').all();\nconst resp = $input.all();\nconst falhas = [];\nlet enviadas = 0;\nlotes.forEach((l, i) => {\n  const http = Number(resp[i]?.json?.statusCode ?? 0);\n  if (http === 200) enviadas += l.json.mensagens;\n  else falhas.push('lote ' + l.json.lote + ': HTTP ' + http);\n});\nconst p = $('Período').first().json;\nreturn [{ json: {\n  periodo: p.desde + ' até ' + p.ate,\n  lotes: lotes.length,\n  mensagens_enviadas_ao_receber: enviadas,\n  falhas: falhas.length ? falhas.join('; ') : 'nenhuma',\n  obs: 'Mensagens que já estavam no banco são ignoradas (wa_id). Grupos e status são descartados pelo Receber.',\n} }];"
+      }
+    }
+  ],
+  "connections": {
+    "Executar": {
+      "main": [
+        [
+          {
+            "node": "Ler configuração",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler configuração": {
+      "main": [
+        [
+          {
+            "node": "Período",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Período": {
+      "main": [
+        [
+          {
+            "node": "Buscar na Evolution",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar na Evolution": {
+      "main": [
+        [
+          {
+            "node": "Separar em lotes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar em lotes": {
+      "main": [
+        [
+          {
+            "node": "Mandar ao Receber",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mandar ao Receber": {
+      "main": [
+        [
+          {
+            "node": "Resumo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "saveManualExecutions": false,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none"
+  },
+  "pinData": {}
+}

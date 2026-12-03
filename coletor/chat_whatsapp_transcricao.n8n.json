@@ -1,0 +1,366 @@
+{
+  "name": "Chat WhatsApp - Transcrição (só análise)",
+  "nodes": [
+    {
+      "id": "67f6146b-466d-468a-8a12-78ac01719b9b",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -40
+      ],
+      "parameters": {
+        "width": 900,
+        "height": 320,
+        "content": "## Chat WhatsApp - transcrição dos áudios (só para análise)\n\nA cada 5 min pega até 20 áudios guardados no Storage (recebidos e enviados), manda para a OpenAI e grava o texto em `chat_transcricoes`. O app NÃO mostra (decisão de 02/12/2026). Pré-requisito: `supabase/migracao_chat_transcricao.sql`.\n\n**Credenciais:** \"Postgres account\" (3 nós), \"Supabase account\" (Baixar do Storage, service_role) e \"OpenAi account\" (Transcrever).\n\n- Modelo: constante `MODELO` no nó \"Preparar envio\" (`gpt-4o-mini-transcribe`; alternativa `whisper-1`).\n- Até 3 tentativas por áudio. Formato recusado ou arquivo inexistente: desiste. Chave, limite de uso ou OpenAI fora do ar: tenta de novo em 30 min sem gastar tentativa.\n- Sem histórico de execução com sucesso (o texto é dado de saúde). Não tirar print dos nós \"Transcrever (OpenAI)\" e \"Interpretar transcrição\"."
+      }
+    },
+    {
+      "id": "6cbb889c-3849-44b2-822f-a1ab82ef98c5",
+      "name": "A cada 5 minutos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        400
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "f8e368ed-3ed5-4037-83f2-68f07e1a1116",
+      "name": "Reivindicar áudios",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        220,
+        400
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select chat_transcricoes_reivindicar(20) as r;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "9t6rgLcdLo6XJ7Tw",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "9e83f015-4894-47f7-a79b-61548966347c",
+      "name": "Separar áudios",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        400
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const r = $input.first().json.r ?? [];\nreturn r.map((i) => ({ json: i }));"
+      }
+    },
+    {
+      "id": "29d55658-c242-41cb-aa1b-50bbc8969a57",
+      "name": "Baixar do Storage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        400
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://ggzuchqfepjbsyadfcnk.supabase.co/storage/v1/object/chat/{{ $json.path }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "supabaseApi": {
+          "id": "KxlDsVWIz3xJLbqL",
+          "name": "Supabase account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "dd909706-a5d3-4c6e-b4fc-2abbae06bc5a",
+      "name": "Preparar envio",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        320
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Modelo da transcrição: troque aqui (ex.: 'whisper-1').\nconst MODELO = 'gpt-4o-mini-transcribe';\nconst MIME = { ogg: 'audio/ogg', webm: 'audio/webm', m4a: 'audio/mp4', mp3: 'audio/mpeg', wav: 'audio/wav', flac: 'audio/flac' };\nconst respostas = $input.all();\nconst pedidos = $('Separar áudios').all();\nconst saida = [];\npedidos.forEach((p, i) => {\n  const r = respostas[i] ?? {};\n  const http = Number(r.json?.statusCode ?? 0);\n  const bin = r.binary?.data;\n  if (!bin || !(http === 0 || (http >= 200 && http < 300))) return;\n  // o nome com a extensão certa é o que a OpenAI usa para reconhecer o formato\n  const ext = String(p.json.arquivo).split('.').pop();\n  saida.push({\n    json: { id: p.json.id, modelo: MODELO },\n    binary: { data: { ...bin, fileName: p.json.arquivo, fileExtension: ext, mimeType: MIME[ext] ?? bin.mimeType } },\n  });\n});\nreturn saida;"
+      }
+    },
+    {
+      "id": "f87f3c96-a73f-43fd-8102-09d1f8160299",
+      "name": "Transcrever (OpenAI)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        320
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/audio/transcriptions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            },
+            {
+              "name": "model",
+              "value": "={{ $json.modelo }}"
+            },
+            {
+              "name": "language",
+              "value": "pt"
+            },
+            {
+              "name": "response_format",
+              "value": "json"
+            },
+            {
+              "name": "prompt",
+              "value": "Áudio de WhatsApp entre uma farmácia no Brasil e um cliente: nomes de medicamentos, genéricos, dosagens em mg e ml, preços em reais."
+            }
+          ]
+        },
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 5,
+              "batchInterval": 500
+            }
+          },
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "kmMGxTfDic8jahYF",
+          "name": "OpenAi account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "5096f62d-f82e-45b1-831b-d8d73abe1b45",
+      "name": "Interpretar transcrição",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        320
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const respostas = $input.all();\nconst pedidos = $('Preparar envio').all();\nconst itens = pedidos.map((p, i) => {\n  const r = respostas[i]?.json ?? {};\n  const http = Number(r.statusCode ?? 0);\n  const corpo = r.body ?? {};\n  if (http >= 200 && http < 300 && typeof corpo.text === 'string') {\n    return { id: p.json.id, ok: true, texto: corpo.text.replace(/\\u0000/g, ''), modelo: p.json.modelo };\n  }\n  const msg = corpo?.error?.message ?? r.error?.message ?? '';\n  return {\n    id: p.json.id, ok: false, erro: ('OpenAI: ' + (http ? 'HTTP ' + http + ' ' : '') + msg).slice(0, 400),\n    // 400 = o arquivo foi recusado (formato, vazio): repetir não adianta\n    definitivo: http === 400,\n    // chave (401/403), modelo (404), limite (429), fora do ar (5xx, rede)\n    nao_conta: http !== 400,\n  };\n});\nreturn [{ json: { total: itens.length, b64: Buffer.from(JSON.stringify(itens), 'utf8').toString('base64') } }];"
+      }
+    },
+    {
+      "id": "153d5854-c9dc-4dde-86df-219192f36d67",
+      "name": "Gravar transcrições",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1540,
+        320
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select chat_transcricoes_gravar(convert_from(decode('{{ $json.b64 }}', 'base64'), 'UTF8')::jsonb) as n;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "9t6rgLcdLo6XJ7Tw",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "73e56158-ed23-4266-bc3b-5da15077bb26",
+      "name": "Downloads com falha",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        520
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const respostas = $input.all();\nconst pedidos = $('Separar áudios').all();\nconst itens = [];\npedidos.forEach((p, i) => {\n  const r = respostas[i] ?? {};\n  const http = Number(r.json?.statusCode ?? 0);\n  if (r.binary?.data && (http === 0 || (http >= 200 && http < 300))) return;\n  const detalhe = http ? 'HTTP ' + http : (r.json?.error?.message ?? (typeof r.json?.error === 'string' ? r.json.error : 'sem resposta'));\n  const sumiu = http === 400 || http === 404;\n  itens.push({\n    id: p.json.id, ok: false, erro: ('Storage: ' + detalhe).slice(0, 400),\n    // arquivo não existe: desiste; rede ou Storage fora: tenta depois sem contar\n    definitivo: sumiu,\n    nao_conta: !sumiu,\n  });\n});\nif (!itens.length) return [];\nreturn [{ json: { total: itens.length, b64: Buffer.from(JSON.stringify(itens), 'utf8').toString('base64') } }];"
+      }
+    },
+    {
+      "id": "b7e2573a-e9f7-48be-89c7-387888b93e17",
+      "name": "Gravar falhas de download",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1100,
+        520
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select chat_transcricoes_gravar(convert_from(decode('{{ $json.b64 }}', 'base64'), 'UTF8')::jsonb) as n;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "9t6rgLcdLo6XJ7Tw",
+          "name": "Postgres account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "A cada 5 minutos": {
+      "main": [
+        [
+          {
+            "node": "Reivindicar áudios",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reivindicar áudios": {
+      "main": [
+        [
+          {
+            "node": "Separar áudios",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar áudios": {
+      "main": [
+        [
+          {
+            "node": "Baixar do Storage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Baixar do Storage": {
+      "main": [
+        [
+          {
+            "node": "Preparar envio",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Downloads com falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar envio": {
+      "main": [
+        [
+          {
+            "node": "Transcrever (OpenAI)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transcrever (OpenAI)": {
+      "main": [
+        [
+          {
+            "node": "Interpretar transcrição",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Interpretar transcrição": {
+      "main": [
+        [
+          {
+            "node": "Gravar transcrições",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Downloads com falha": {
+      "main": [
+        [
+          {
+            "node": "Gravar falhas de download",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all"
+  },
+  "pinData": {}
+}

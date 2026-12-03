@@ -64,7 +64,7 @@ function executarTexto(id: string, envio: EnvioLocal): Promise<void> {
   const proxima = anterior.then(async () => {
     // descartado ou saiu no logout enquanto esperava a vez
     if (!envios.some((e) => e.mensagem.id === id)) return;
-    const idBanco = await repository.enviarTextoChat(envio.conversaId, envio.mensagem.texto ?? '');
+    const idBanco = await repository.enviarTextoChat(envio.conversaId, envio.mensagem.texto ?? '', envio.mensagem.respostaId);
     if (idBanco == null) {
       // sem id não dá pra casar com a do banco: o tempo real / recarga traz
       removerEnvios([id]);
@@ -97,7 +97,24 @@ function novoId(): string {
   return `local-${Date.now()}-${Math.round(Math.random() * 1e6)}`;
 }
 
-function balaoLocal(id: string, tipo: MensagemChat['tipo'], texto: string | null): MensagemChat {
+// Campos da citada copiados da mensagem respondida: o balão local já sai
+// igual ao que vem do banco (vw_chat_mensagens).
+export function camposResposta(citada: MensagemChat | null | undefined) {
+  return {
+    respostaId: citada?.id ?? null,
+    respostaDirecao: citada?.direcao ?? null,
+    respostaTipo: citada?.tipo ?? null,
+    respostaTexto: citada?.texto ?? null,
+    respostaAutor: citada?.direcao === 'enviada' ? citada.nomeAutor : null,
+  };
+}
+
+function balaoLocal(
+  id: string,
+  tipo: MensagemChat['tipo'],
+  texto: string | null,
+  citada: MensagemChat | null | undefined
+): MensagemChat {
   return {
     id,
     direcao: 'enviada',
@@ -111,17 +128,23 @@ function balaoLocal(id: string, tipo: MensagemChat['tipo'], texto: string | null
     midiaSegundos: null,
     midiaStatus: null,
     midiaNome: null,
+    ...camposResposta(citada),
   };
 }
 
-export function enviarTexto(conversaId: string, texto: string): void {
+// citada: responde em cima dela (só mensagem que já está no banco)
+export function enviarTexto(conversaId: string, texto: string, citada?: MensagemChat | null): void {
   const id = novoId();
-  mudar([...envios, { conversaId, path: null, idBanco: null, input: null, mensagem: balaoLocal(id, 'texto', texto) }]);
+  mudar([
+    ...envios,
+    { conversaId, path: null, idBanco: null, input: null, mensagem: balaoLocal(id, 'texto', texto, citada) },
+  ]);
   executar(id);
 }
 
-export function enviarMidia(conversaId: string, input: EnviarMidiaChatInput): void {
+export function enviarMidia(conversaId: string, entrada: EnviarMidiaChatInput, citada?: MensagemChat | null): void {
   const id = novoId();
+  const input: EnviarMidiaChatInput = { ...entrada, respostaId: citada?.id ?? null };
   const tipo = input.mime.startsWith('audio/') ? 'audio' : input.mime.startsWith('image/') ? 'imagem' : 'documento';
   semearUrlLocal(id, input.uri);
   mudar([
@@ -132,7 +155,7 @@ export function enviarMidia(conversaId: string, input: EnviarMidiaChatInput): vo
       idBanco: null,
       input,
       mensagem: {
-        ...balaoLocal(id, tipo, input.texto || null),
+        ...balaoLocal(id, tipo, input.texto || null, citada),
         midiaPath: id,
         midiaSegundos: input.segundos ?? null,
         midiaStatus: 'pronta',

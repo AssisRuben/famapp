@@ -13,7 +13,7 @@
       "parameters": {
         "width": 760,
         "height": 260,
-        "content": "## Chat WhatsApp - limpeza diaria (3:30)\n\nApaga do bucket privado \"chat\" os arquivos com mais de `chat_config.dias_midia` (90) dias. A mensagem e a legenda ficam. NAO tem volta.\n\nPre-requisito: `supabase/migracao_chat_limpeza.sql`.\n\n**Credenciais:** \"Supabase Postgres\" (2 nos) e \"Supabase account\" (a mesma do Storage, service_role).\n\nSo marca como apagado o que realmente saiu do Storage. Ate 500 por noite."
+        "content": "## Chat WhatsApp - limpeza diaria (3:30)\n\nApaga do bucket privado \"chat\" os arquivos com mais de `chat_config.dias_midia` (90) dias. A mensagem e a legenda ficam. NAO tem volta.\n\nPre-requisito: `supabase/migracao_chat_limpeza.sql`.\n\n**Credenciais:** \"Postgres account\" (2 nos) e \"Supabase account\" (a mesma do Storage, service_role).\n\nSo marca como apagado o que realmente saiu do Storage. Ate 500 por noite."
       }
     },
     {
@@ -52,7 +52,8 @@
       },
       "credentials": {
         "postgres": {
-          "name": "Supabase Postgres"
+          "id": "9t6rgLcdLo6XJ7Tw",
+          "name": "Postgres account"
         }
       }
     },
@@ -116,7 +117,8 @@
       },
       "credentials": {
         "postgres": {
-          "name": "Supabase Postgres"
+          "id": "9t6rgLcdLo6XJ7Tw",
+          "name": "Postgres account"
         }
       }
     }

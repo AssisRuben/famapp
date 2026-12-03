@@ -1165,6 +1165,14 @@ export interface MensagemChat {
   // 'apagada' = passou do prazo de guarda (90 dias)
   midiaStatus: 'pendente' | 'baixando' | 'repetir' | 'pronta' | 'falhou' | 'apagada' | null;
   midiaNome: string | null;
+  // Resposta em cima de outra mensagem (a citada). respostaId null com
+  // respostaTexto = citada que não está no banco (prévia do WhatsApp).
+  respostaId: string | null;
+  respostaDirecao: 'recebida' | 'enviada' | null;
+  respostaTipo: TipoMensagemChat | null;
+  respostaTexto: string | null;
+  // quem escreveu a citada, quando foi a loja ("Celular da loja" ou o vendedor)
+  respostaAutor: string | null;
 }
 
 export interface EnviarMidiaChatInput {
@@ -1175,6 +1183,8 @@ export interface EnviarMidiaChatInput {
   texto?: string;
   segundos?: number;
   nome?: string | null;
+  // mensagem citada (responder em cima dela)
+  respostaId?: string | null;
 }
 
 // Uma linha de chat_performance (supabase/migracao_chat_performance.sql).

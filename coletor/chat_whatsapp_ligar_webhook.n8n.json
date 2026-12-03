@@ -13,7 +13,7 @@
       "parameters": {
         "width": 860,
         "height": 300,
-        "content": "## Chat WhatsApp - ligar o webhook (uso unico, manual)\n\nCadastra na Evolution o webhook do workflow \"Receber\" usando a credencial \"Evolution Assis\", a mesma dos relatorios. O segredo vem de `chat_segredos` (Supabase).\n\n1. Testa o \"Receber\" com o segredo do banco.\n2. Consulta o webhook atual da instancia. **Se houver OUTRO em uso, para sem alterar nada** e mostra a URL.\n3. Cadastra e confere o que ficou gravado.\n\nO resultado esta no ultimo no (`Resumo`), que nao mostra o segredo. Os nos `Ler configuracao`, `Ligar webhook` e `Conferir` mostram: nao tirar print deles. Nao publicar este workflow; pode apagar depois."
+        "content": "## Chat WhatsApp - ligar o webhook (uso unico, manual)\n\nCadastra na Evolution o webhook do workflow \"Receber\" usando a credencial \"Evolution API\", a mesma dos relatorios. O segredo vem de `chat_segredos` (Supabase).\n\n1. Testa o \"Receber\" com o segredo do banco.\n2. Consulta o webhook atual da instancia. **Se houver OUTRO em uso, para sem alterar nada** e mostra a URL.\n3. Cadastra e confere o que ficou gravado.\n\nO resultado esta no ultimo no (`Resumo`), que nao mostra o segredo. Os nos `Ler configuracao`, `Ligar webhook` e `Conferir` mostram: nao tirar print deles. Nao publicar este workflow; pode apagar depois."
       }
     },
     {
@@ -43,7 +43,8 @@
       },
       "credentials": {
         "postgres": {
-          "name": "Supabase Postgres"
+          "id": "9t6rgLcdLo6XJ7Tw",
+          "name": "Postgres account"
         }
       }
     },
@@ -140,8 +141,7 @@
       },
       "credentials": {
         "evolutionApi": {
-          "id": "4KHj6VZl0o9j7a3Y",
-          "name": "Evolution Assis"
+          "name": "Evolution API"
         }
       }
     },
@@ -190,8 +190,7 @@
       },
       "credentials": {
         "evolutionApi": {
-          "id": "4KHj6VZl0o9j7a3Y",
-          "name": "Evolution Assis"
+          "name": "Evolution API"
         }
       }
     },
@@ -222,8 +221,7 @@
       },
       "credentials": {
         "evolutionApi": {
-          "id": "4KHj6VZl0o9j7a3Y",
-          "name": "Evolution Assis"
+          "name": "Evolution API"
         }
       }
     },
