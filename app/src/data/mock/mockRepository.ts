@@ -1995,6 +1995,11 @@ class MockRepository implements DataRepository {
     { id: '3', atalho: 'oi', texto: 'Bom dia, {cliente}! Aqui é {vendedor} e vou fazer seu atendimento.', daLoja: false },
   ];
 
+  // sem Evolution no mock: ninguém tem foto
+  async getFotosChat(conversaIds: string[]): Promise<Record<string, string | null>> {
+    return Object.fromEntries(conversaIds.map((id) => [id, null]));
+  }
+
   async getRespostasRapidas(): Promise<RespostaRapida[]> {
     return delay([...this.respostasRapidas].sort((a, b) => a.atalho.localeCompare(b.atalho)));
   }

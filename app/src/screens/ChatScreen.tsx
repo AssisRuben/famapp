@@ -13,6 +13,7 @@ import {
   TextInput,
   useWindowDimensions,
   View,
+  ViewToken,
 } from 'react-native';
 import { useIsFocused, useRoute } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -20,6 +21,8 @@ import { useAuth } from '../context/AuthContext';
 import { GravadorAudio, MidiaBalao, PreviaArquivo } from '../components/ChatMidia';
 import { PainelCliente } from '../components/PainelClienteChat';
 import { GerenciarRespostas, SugestoesRespostas } from '../components/RespostasRapidas';
+import { AvatarConversa } from '../components/AvatarConversa';
+import { pedirFotos } from '../lib/fotosChat';
 import { repository } from '../data';
 import { colors } from '../theme/colors';
 import { alertar, confirmar } from '../lib/alert';
@@ -38,6 +41,8 @@ const LARGURA_DUAS_COLUNAS = 800;
 // E a partir daqui o painel do cliente fica ao lado da conversa.
 const LARGURA_TRES_COLUNAS = 1200;
 const PAGINA_MENSAGENS = 50;
+// conta como "na tela" com metade do item à vista
+const VISIBILIDADE = { itemVisiblePercentThreshold: 50 };
 const SEM_MENSAGENS: MensagemChat[] = [];
 
 type Filtro = 'esperando' | 'fila' | 'minhas' | 'todas';
@@ -265,6 +270,12 @@ export function ChatScreen() {
 
   const abrir = (c: ConversaChat) => setAbertaId(c.id);
 
+  // Foto só das conversas que aparecem na tela (identidade fixa: a
+  // FlatList não aceita trocar esta função).
+  const aoVerConversas = useRef(({ viewableItems }: { viewableItems: ViewToken<ConversaChat>[] }) => {
+    pedirFotos(viewableItems.map((v) => v.item.id));
+  }).current;
+
   // Fila e Minhas contam conversas com mensagem NÃO LIDA (zera ao abrir);
   // Esperando conta quem está sem resposta (só zera ao responder/resolver).
   const naoLida = (c: ConversaChat) => c.naoLidas > 0;
@@ -342,6 +353,8 @@ export function ChatScreen() {
         <FlatList
           data={visiveis}
           keyExtractor={(c) => c.id}
+          onViewableItemsChanged={aoVerConversas}
+          viewabilityConfig={VISIBILIDADE}
           ListEmptyComponent={
             <Text style={styles.vazio}>
               {busca.trim()
@@ -355,9 +368,7 @@ export function ChatScreen() {
           }
           renderItem={({ item: c }) => (
             <Pressable style={[styles.item, c.id === abertaId && styles.itemAberto]} onPress={() => abrir(c)}>
-              <View style={styles.avatar}>
-                <Text style={styles.avatarTexto}>{nomeConversa(c).replace(/^[^0-9A-Za-zÀ-ÿ]+/, '').charAt(0).toUpperCase() || '?'}</Text>
-              </View>
+              <AvatarConversa conversaId={c.id} nome={nomeConversa(c)} />
               <View style={styles.itemInfo}>
                 <View style={styles.linha}>
                   <Text style={styles.itemNome} numberOfLines={1}>
@@ -751,6 +762,7 @@ function Conversa({
             <Ionicons name="arrow-back" size={24} color={colors.navy} />
           </Pressable>
         )}
+        <AvatarConversa conversaId={conversa.id} nome={nomeConversa(conversa)} tamanho={38} pedir />
         <Pressable style={styles.flex} onPress={() => (comFicha ? setFichaAberta(true) : setVinculando(true))}>
           <Text style={styles.cabecalhoNome} numberOfLines={1}>
             {nomeConversa(conversa)}
@@ -1242,15 +1254,6 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   itemAberto: { backgroundColor: '#E8EEF6' },
-  avatar: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: colors.navyLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarTexto: { color: colors.white, fontWeight: '700', fontSize: 17 },
   itemInfo: { flex: 1, minWidth: 0 },
   itemNome: { flex: 1, fontSize: 15, fontWeight: '700', color: colors.textPrimary },
   itemHora: { fontSize: 11, color: colors.textSecondary },

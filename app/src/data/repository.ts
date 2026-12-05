@@ -365,6 +365,9 @@ export interface DataRepository {
   getPerformanceChat(dataInicio: string, dataFim: string): Promise<PerformanceChat>;
   // codigoCliente null = desvincular
   vincularClienteChat(conversaId: string, codigoCliente: number | null): Promise<void>;
+  // Foto do WhatsApp de cada conversa (função chat-foto; nada fica no
+  // banco). null = sem foto; id fora do resultado = não deu agora.
+  getFotosChat(conversaIds: string[]): Promise<Record<string, string | null>>;
   // Respostas rápidas ("/"): as da loja + as pessoais de quem está logado.
   getRespostasRapidas(): Promise<RespostaRapida[]>;
   // id null = nova; daLoja só vale na criação (e só gestor)

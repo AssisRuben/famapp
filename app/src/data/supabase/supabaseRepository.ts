@@ -2512,6 +2512,12 @@ class SupabaseRepository implements DataRepository {
     await this.rpcChat('chat_vincular_cliente', { p_conversa: Number(conversaId), p_codigo_cliente: codigoCliente });
   }
 
+  async getFotosChat(conversaIds: string[]): Promise<Record<string, string | null>> {
+    const { data, error } = await supabase.functions.invoke('chat-foto', { body: { ids: conversaIds.map(Number) } });
+    if (error) throw new Error(error.message);
+    return (data as { fotos?: Record<string, string | null> })?.fotos ?? {};
+  }
+
   async getRespostasRapidas(): Promise<RespostaRapida[]> {
     const { data, error } = await supabase
       .from('chat_respostas_rapidas')

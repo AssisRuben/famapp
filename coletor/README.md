@@ -795,6 +795,30 @@ pelo botão de enviar não manda o atalho: troca pelo texto, para conferir.
 Instalar: rodar `supabase/migracao_chat_respostas_rapidas.sql` e publicar o app
 (OTA). Sem n8n. Já cria a `/ob` da loja.
 
+### Fotos dos clientes (05/12/2026)
+
+A foto do WhatsApp aparece na lista e no cabeçalho da conversa, "como o Gmail":
+o app pede na hora, só das conversas que estão na tela, e guarda no aparelho
+por 24 h (o link do WhatsApp vence em poucos dias; se não abrir, pede outro).
+Nada vai para o banco; o logout apaga. Sem foto ou foto escondida: a inicial.
+
+Quem consulta a Evolution é a função `supabase/functions/chat-foto` do
+Supabase, para a chave não ficar no app. Ela usa o login de quem pediu (a RLS
+vale) e faz no máximo 3 consultas ao WhatsApp ao mesmo tempo.
+
+Instalar (uma vez):
+1. Supabase > Edge Functions > Deploy a new function > Via Editor. Nome
+   `chat-foto`, colar `supabase/functions/chat-foto/index.ts`, deixar
+   "Verify JWT" ligado e publicar.
+2. Edge Functions > Secrets: `EVOLUTION_URL` =
+   `https://automacao-evolution-api.xwew8a.easypanel.host` e `EVOLUTION_KEY` =
+   a mesma apikey da credencial da Evolution no n8n.
+3. Publicar o app (OTA).
+
+Sem a função (ou com a Evolution fora), fica a inicial e o app tenta de novo
+a cada 10 min. Testar: abrir o chat no PC, F12 > Network, filtrar `chat-foto`;
+a resposta traz `{"fotos": {"id": "https://pps.whatsapp.net/..." ou null}}`.
+
 ### Se algo não funcionar
 
 - Não chega: workflow "Receber" ativo? `chat_config.instancia` idêntica ao nome
