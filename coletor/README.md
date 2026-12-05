@@ -812,7 +812,8 @@ Instalar (uma vez):
    "Verify JWT" ligado e publicar.
 2. Edge Functions > Secrets: `EVOLUTION_URL` =
    `https://automacao-evolution-api.xwew8a.easypanel.host` e `EVOLUTION_KEY` =
-   a mesma apikey da credencial da Evolution no n8n.
+   o token da instância "Farmacia Principal" (Evolution Manager > instância >
+   API Key). Se a instância for recriada, o token muda: atualizar aqui.
 3. Publicar o app (OTA).
 
 Sem a função (ou com a Evolution fora), fica a inicial e o app tenta de novo
