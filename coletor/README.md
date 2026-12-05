@@ -779,6 +779,22 @@ celular, tocar no nome do cliente (ou no ícone ao lado) abre a ficha. Só app
 (`components/PainelClienteChat.tsx`, `getPainelClienteChat`): sem migração e
 sem n8n; lê as mesmas views das telas de clientes.
 
+### Respostas rápidas com "/" (05/12/2026)
+
+No campo da conversa, digitar `/` abre uma lista logo acima do campo, que filtra
+a cada letra (`/ob` → "Obrigado, foi um prazer te atender."). Enter, Tab ou um
+toque põe o texto no campo **sem enviar**; setas escolhem e Esc fecha (no PC). O
+botão ⚡ ao lado do clipe abre a mesma lista (útil no celular). Mandar só `/ob`
+pelo botão de enviar não manda o atalho: troca pelo texto, para conferir.
+
+- **Da loja:** o gestor cadastra (ligando "Para toda a loja"); todos usam.
+- **Pessoais:** cada um cadastra as suas (ex.: `/wanessa`); só a pessoa vê.
+- `{cliente}` vira o primeiro nome do cliente e `{vendedor}` o de quem atende.
+- Cadastro: "Gerenciar respostas rápidas", no pé da lista do `/`.
+
+Instalar: rodar `supabase/migracao_chat_respostas_rapidas.sql` e publicar o app
+(OTA). Sem n8n. Já cria a `/ob` da loja.
+
 ### Se algo não funcionar
 
 - Não chega: workflow "Receber" ativo? `chat_config.instancia` idêntica ao nome

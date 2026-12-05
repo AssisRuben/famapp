@@ -43,6 +43,7 @@ import {
   MensagemChat,
   MudancaChat,
   PerformanceChat,
+  RespostaRapida,
   StatusChat,
   Pendencia,
   Profile,
@@ -364,6 +365,11 @@ export interface DataRepository {
   getPerformanceChat(dataInicio: string, dataFim: string): Promise<PerformanceChat>;
   // codigoCliente null = desvincular
   vincularClienteChat(conversaId: string, codigoCliente: number | null): Promise<void>;
+  // Respostas rápidas ("/"): as da loja + as pessoais de quem está logado.
+  getRespostasRapidas(): Promise<RespostaRapida[]>;
+  // id null = nova; daLoja só vale na criação (e só gestor)
+  salvarRespostaRapida(id: string | null, atalho: string, texto: string, daLoja: boolean): Promise<void>;
+  apagarRespostaRapida(id: string): Promise<void>;
   // Avisa O QUE mudou em conversa/mensagem; devolve o "parar".
   assinarChat(aoMudar: (mudanca: MudancaChat) => void): () => void;
 

@@ -19,6 +19,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import { GravadorAudio, MidiaBalao, PreviaArquivo } from '../components/ChatMidia';
 import { PainelCliente } from '../components/PainelClienteChat';
+import { GerenciarRespostas, SugestoesRespostas } from '../components/RespostasRapidas';
 import { repository } from '../data';
 import { colors } from '../theme/colors';
 import { alertar, confirmar } from '../lib/alert';
@@ -29,7 +30,8 @@ import { aplicar, reaproveitar } from '../lib/mesclar';
 import { suportaGravar } from '../lib/audioChat';
 import { ArquivoEscolhido, escolherFoto, escolherPdf, preCarregarUrls, suportaDocumento } from '../lib/midiaChat';
 import { nomeCurto } from '../lib/format';
-import { ClienteBusca, ConversaChat, MensagemChat, MudancaChat, StatusChat } from '../types/domain';
+import { comandoNoCursor, filtrarRespostas, inserirResposta, preencherResposta, primeiroNome } from '../lib/respostasRapidas';
+import { ClienteBusca, ConversaChat, MensagemChat, MudancaChat, RespostaRapida, StatusChat } from '../types/domain';
 
 // A partir daqui (PC do balcão) lista e conversa ficam lado a lado.
 const LARGURA_DUAS_COLUNAS = 800;
@@ -147,6 +149,20 @@ export function ChatScreen() {
   useEffect(() => {
     limparCacheVencido().catch(() => {});
   }, []);
+
+  // Respostas rápidas ("/"): da loja + pessoais. Sem a migração, fica vazia.
+  const [respostas, setRespostas] = useState<RespostaRapida[]>([]);
+  const carregarRespostas = useCallback(
+    () =>
+      repository
+        .getRespostasRapidas()
+        .then(setRespostas)
+        .catch(() => {}),
+    []
+  );
+  useEffect(() => {
+    if (focado) carregarRespostas();
+  }, [focado, carregarRespostas]);
 
   // "Estou em atendimento"; null = migração de performance não instalada
   const [plantao, setPlantao] = useState<boolean | null>(null);
@@ -394,6 +410,8 @@ export function ChatScreen() {
       ativa={focado}
       minha={minha(aberta)}
       painelAoLado={painelAoLado}
+      respostas={respostas}
+      aoMudarRespostas={carregarRespostas}
       aoVoltar={duasColunas ? null : () => setAbertaId(null)}
       aoMudar={() => atualizarConversas([aberta.id], [])}
     />
@@ -416,11 +434,24 @@ interface ConversaProps {
   ativa: boolean;
   minha: boolean;
   painelAoLado: boolean;
+  respostas: RespostaRapida[];
+  aoMudarRespostas: () => Promise<void>;
   aoVoltar: (() => void) | null;
   aoMudar: () => Promise<void>;
 }
 
-function Conversa({ conversa, versao, ativa, minha, painelAoLado, aoVoltar, aoMudar }: ConversaProps) {
+function Conversa({
+  conversa,
+  versao,
+  ativa,
+  minha,
+  painelAoLado,
+  respostas,
+  aoMudarRespostas,
+  aoVoltar,
+  aoMudar,
+}: ConversaProps) {
+  const { profile } = useAuth();
   const [mensagens, setMensagens] = useState<MensagemChat[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [limite, setLimite] = useState(PAGINA_MENSAGENS);
@@ -432,6 +463,14 @@ function Conversa({ conversa, versao, ativa, minha, painelAoLado, aoVoltar, aoMu
   const [gravando, setGravando] = useState(false);
   const [anexando, setAnexando] = useState(false);
   const [arquivo, setArquivo] = useState<ArquivoEscolhido | null>(null);
+  const campo = useRef<TextInput>(null);
+  // Cursor no campo; null = no fim. Digitar zera (o aviso de seleção pode
+  // chegar antes da mudança de texto e ficar velho).
+  const [cursor, setCursor] = useState<number | null>(null);
+  // Esc fecha a lista do "/" até o texto mudar de novo.
+  const [ocultoPara, setOcultoPara] = useState<string | null>(null);
+  const [selecionada, setSelecionada] = useState(0);
+  const [gerenciando, setGerenciando] = useState(false);
   const acessoRegistrado = useRef(false);
   const montada = useRef(true);
   const enfileirar = usarFila();
@@ -549,9 +588,43 @@ function Conversa({ conversa, versao, ativa, minha, painelAoLado, aoVoltar, aoMu
     }
   };
 
+  // ---------- respostas rápidas ("/") ----------
+  const comando = conversa.podeResponder && !gravando ? comandoNoCursor(texto, cursor ?? texto.length) : null;
+  const sugestoes = useMemo(() => (comando ? filtrarRespostas(respostas, comando.termo) : []), [comando?.termo, respostas]);
+  const listaAberta = comando != null && ocultoPara !== texto;
+  useEffect(() => setSelecionada(0), [comando?.termo]);
+
+  const mudarTexto = (novo: string) => {
+    setTexto(novo);
+    setCursor(null);
+  };
+
+  const escolherResposta = (r: RespostaRapida) => {
+    if (!comando) return;
+    const pronta = preencherResposta(r.texto, {
+      cliente: primeiroNome(conversa.nomeCliente) ?? primeiroNome(conversa.nomeWhatsapp),
+      vendedor: primeiroNome(profile?.nome),
+    });
+    mudarTexto(inserirResposta(texto, comando, pronta));
+    campo.current?.focus();
+  };
+
+  // Botão ⚡ (no celular "/" dá mais trabalho): abre a mesma lista.
+  const abrirRespostas = () => {
+    if (!comando) mudarTexto(texto + (texto && !/\s$/.test(texto) ? ' ' : '') + '/');
+    setOcultoPara(null);
+    campo.current?.focus();
+  };
+
   const enviar = async () => {
     const limpo = texto.trim();
     if (!limpo || enviando) return;
+    // "/ob" sozinho nunca vai pro cliente: vira o texto, para conferir
+    const exata = comando && sugestoes.find((r) => r.atalho === comando.termo);
+    if (exata && limpo === `/${exata.atalho}`) {
+      escolherResposta(exata);
+      return;
+    }
     setEnviando(true);
     try {
       await repository.enviarTextoChat(conversa.id, limpo);
@@ -622,10 +695,30 @@ function Conversa({ conversa, versao, ativa, minha, painelAoLado, aoVoltar, aoMu
     );
   };
 
-  // Enter envia e Shift+Enter quebra linha, só no navegador.
+  // Enter envia e Shift+Enter quebra linha, só no navegador. Com a lista
+  // do "/" aberta: setas escolhem, Enter/Tab inserem, Esc fecha.
   const aoTeclar = (e: any) => {
-    if (Platform.OS !== 'web' || e.nativeEvent.key !== 'Enter' || e.nativeEvent.shiftKey) return;
-    if (e.nativeEvent.isComposing) return; // acento/ideograma em composição
+    if (Platform.OS !== 'web' || e.nativeEvent.isComposing) return; // acento/ideograma em composição
+    const tecla = e.nativeEvent.key;
+    if (listaAberta && tecla === 'Escape') {
+      e.preventDefault();
+      setOcultoPara(texto);
+      return;
+    }
+    if (listaAberta && sugestoes.length > 0) {
+      if (tecla === 'ArrowDown' || tecla === 'ArrowUp') {
+        e.preventDefault();
+        const passo = tecla === 'ArrowDown' ? 1 : -1;
+        setSelecionada((s) => (s + passo + sugestoes.length) % sugestoes.length);
+        return;
+      }
+      if ((tecla === 'Enter' && !e.nativeEvent.shiftKey) || tecla === 'Tab') {
+        e.preventDefault();
+        escolherResposta(sugestoes[Math.min(selecionada, sugestoes.length - 1)]);
+        return;
+      }
+    }
+    if (tecla !== 'Enter' || e.nativeEvent.shiftKey) return;
     e.preventDefault();
     enviar();
   };
@@ -758,6 +851,17 @@ function Conversa({ conversa, versao, ativa, minha, painelAoLado, aoVoltar, aoMu
         </View>
       )}
 
+      {listaAberta && comando && (
+        <SugestoesRespostas
+          sugestoes={sugestoes}
+          selecionada={selecionada}
+          termo={comando.termo}
+          semNenhuma={respostas.length === 0}
+          aoEscolher={escolherResposta}
+          aoGerenciar={() => setGerenciando(true)}
+        />
+      )}
+
       {conversa.podeResponder && gravando ? (
         <GravadorAudio
           ativa={ativa}
@@ -773,12 +877,17 @@ function Conversa({ conversa, versao, ativa, minha, painelAoLado, aoVoltar, aoMu
           >
             <Ionicons name={anexando ? 'close' : 'attach'} size={24} color={colors.navy} />
           </Pressable>
+          <Pressable style={styles.anexar} onPress={abrirRespostas} accessibilityLabel="Respostas rápidas">
+            <Ionicons name="flash-outline" size={22} color={colors.navy} />
+          </Pressable>
           <TextInput
+            ref={campo}
             style={styles.campo}
-            placeholder="Escreva a resposta"
+            placeholder="Escreva ou digite / para respostas"
             placeholderTextColor={colors.textMuted}
             value={texto}
-            onChangeText={setTexto}
+            onChangeText={mudarTexto}
+            onSelectionChange={(e) => setCursor(e.nativeEvent.selection.end)}
             onKeyPress={aoTeclar}
             multiline
             maxLength={4000}
@@ -814,6 +923,18 @@ function Conversa({ conversa, versao, ativa, minha, painelAoLado, aoVoltar, aoMu
           destinatario={nomeConversa(conversa)}
           aoFechar={() => setArquivo(null)}
           aoEnviar={(legenda) => enviarMidia(conversa.id, { ...arquivo, texto: legenda })}
+        />
+      )}
+
+      {gerenciando && (
+        <GerenciarRespostas
+          respostas={respostas}
+          ehGestor={profile?.role === 'gestor'}
+          aoFechar={() => {
+            setGerenciando(false);
+            campo.current?.focus();
+          }}
+          aoMudar={aoMudarRespostas}
         />
       )}
 

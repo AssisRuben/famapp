@@ -50,6 +50,7 @@ import {
   MensagemChat,
   MudancaChat,
   PerformanceChat,
+  RespostaRapida,
   StatusChat,
   Pendencia,
   Profile,
@@ -2509,6 +2510,28 @@ class SupabaseRepository implements DataRepository {
 
   async vincularClienteChat(conversaId: string, codigoCliente: number | null): Promise<void> {
     await this.rpcChat('chat_vincular_cliente', { p_conversa: Number(conversaId), p_codigo_cliente: codigoCliente });
+  }
+
+  async getRespostasRapidas(): Promise<RespostaRapida[]> {
+    const { data, error } = await supabase
+      .from('chat_respostas_rapidas')
+      .select('id, atalho, texto, dono')
+      .order('atalho');
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((r: any) => ({ id: String(r.id), atalho: r.atalho, texto: r.texto, daLoja: r.dono == null }));
+  }
+
+  async salvarRespostaRapida(id: string | null, atalho: string, texto: string, daLoja: boolean): Promise<void> {
+    await this.rpcChat('chat_salvar_resposta', {
+      p_id: id == null ? null : Number(id),
+      p_atalho: atalho,
+      p_texto: texto,
+      p_da_loja: daLoja,
+    });
+  }
+
+  async apagarRespostaRapida(id: string): Promise<void> {
+    await this.rpcChat('chat_apagar_resposta', { p_id: Number(id) });
   }
 
   assinarChat(aoMudar: (mudanca: MudancaChat) => void): () => void {
