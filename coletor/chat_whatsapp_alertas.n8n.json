@@ -13,7 +13,7 @@
       "parameters": {
         "width": 760,
         "height": 260,
-        "content": "## Chat WhatsApp - alerta de mensagem nao respondida\n\nA cada 1 min: quem passou de `chat_config.alerta_min` (5) minutos sem resposta, com a loja aberta, gera 1 push por espera. Pre-requisito: `supabase/migracao_chat_alertas.sql`.\n\n**Credencial:** \"Supabase Postgres\".\n\n- Vai pro responsavel; se estiver na fila (ou ele nao tiver aparelho com push), pra todos os vendedores.\n- Varios clientes = um push so por aparelho. Sem texto da mensagem (LGPD).\n- Horario da loja: tabela `chat_horario`; feriados: `chat_dias_fechados`."
+        "content": "## Chat WhatsApp - alerta de mensagem nao respondida\n\nA cada 1 min: quem passou de `chat_config.alerta_min` (5) minutos sem resposta, com a loja aberta, gera 1 push por espera. Pre-requisito: `supabase/migracao_chat_alertas.sql`.\n\n**Credencial:** \"Postgres account\".\n\n- Vai pro responsavel; se estiver na fila (ou ele nao tiver aparelho com push), pra todos os vendedores.\n- Varios clientes = um push so por aparelho. Sem texto da mensagem (LGPD).\n- Horario da loja: tabela `chat_horario`; feriados: `chat_dias_fechados`."
       }
     },
     {
@@ -52,7 +52,8 @@
       },
       "credentials": {
         "postgres": {
-          "name": "Supabase Postgres"
+          "id": "9t6rgLcdLo6XJ7Tw",
+          "name": "Postgres account"
         }
       }
     },

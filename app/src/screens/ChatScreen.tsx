@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   BackHandler,
+  Easing,
   FlatList,
   KeyboardAvoidingView,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   StyleSheet,
@@ -28,7 +31,16 @@ import { colors } from '../theme/colors';
 import { alertar, confirmar } from '../lib/alert';
 import { limparCacheVencido } from '../lib/cacheImagens';
 import { INTERVALO_RECARGA_MS, ouvirChat } from '../lib/chatNaoLidas';
-import { chaveMensagem, ehEnvioLocal, enviarMidia, removerEnvios, tentarEnvioDeNovo, useEnviosLocais } from '../lib/enviosChat';
+import {
+  chaveMensagem,
+  ehEnvioLocal,
+  enviarMidia,
+  enviarTexto,
+  envioNoBanco,
+  removerEnvios,
+  tentarEnvioDeNovo,
+  useEnviosLocais,
+} from '../lib/enviosChat';
 import { aplicar, reaproveitar } from '../lib/mesclar';
 import { suportaGravar } from '../lib/audioChat';
 import { ArquivoEscolhido, escolherFoto, escolherPdf, preCarregarUrls, suportaDocumento } from '../lib/midiaChat';
@@ -40,6 +52,26 @@ import { ClienteBusca, ConversaChat, MensagemChat, MudancaChat, RespostaRapida, 
 const LARGURA_DUAS_COLUNAS = 800;
 // E a partir daqui o painel do cliente fica ao lado da conversa.
 const LARGURA_TRES_COLUNAS = 1200;
+const LARGURA_PAINEL = 320;
+// Painel do cliente recolhido ou não: fica guardado no navegador, vale
+// para todas as conversas e sobrevive a recarregar a página.
+const CHAVE_PAINEL_RECOLHIDO = 'chat.painelRecolhido';
+
+function lerPainelRecolhido(): boolean {
+  try {
+    return Platform.OS === 'web' && globalThis.localStorage?.getItem(CHAVE_PAINEL_RECOLHIDO) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function guardarPainelRecolhido(recolhido: boolean) {
+  try {
+    if (Platform.OS === 'web') globalThis.localStorage?.setItem(CHAVE_PAINEL_RECOLHIDO, recolhido ? '1' : '0');
+  } catch {
+    // modo privado/sem espaço: só não lembra
+  }
+}
 const PAGINA_MENSAGENS = 50;
 // conta como "na tela" com metade do item à vista
 const VISIBILIDADE = { itemVisiblePercentThreshold: 50 };
@@ -77,6 +109,32 @@ const ROTULO_SEM_ARQUIVO: Partial<Record<MensagemChat['tipo'], string>> = {
   contato: '👤 Contato',
   outro: 'Mensagem não suportada',
 };
+
+// Mensagem citada (responder em cima de outra), no balão e na barra
+// "Respondendo a". Cores como no WhatsApp: uma pra cada lado.
+const ROTULO_CITADA: Record<MensagemChat['tipo'], string> = {
+  texto: 'Mensagem',
+  imagem: '📷 Foto',
+  audio: '🎤 Áudio',
+  video: '🎬 Vídeo',
+  documento: '📄 Documento',
+  figurinha: '🙂 Figurinha',
+  localizacao: '📍 Localização',
+  contato: '👤 Contato',
+  outro: 'Mensagem',
+};
+const COR_CITADA = { recebida: '#7C3AED', enviada: '#15803D' } as const;
+
+function textoCitada(tipo: MensagemChat['tipo'] | null, texto: string | null): string {
+  if (!tipo || tipo === 'texto') return texto || 'Mensagem';
+  return texto ? `${ROTULO_CITADA[tipo]}: ${texto}` : ROTULO_CITADA[tipo];
+}
+
+function autorCitada(direcao: MensagemChat['direcao'] | null, autor: string | null, nomeCliente: string): string {
+  if (direcao === 'recebida') return nomeCliente;
+  if (!autor) return 'Farmácia';
+  return autor === 'Celular da loja' ? autor : nomeCurto(autor);
+}
 
 const mensagemErro = (erro: unknown) => (erro instanceof Error ? erro.message : 'Tente novamente.');
 
@@ -117,6 +175,13 @@ export function ChatScreen() {
   const [filtro, setFiltro] = useState<Filtro>(profile?.role === 'vendedor' ? 'minhas' : 'todas');
   const [busca, setBusca] = useState('');
   const [abertaId, setAbertaId] = useState<string | null>(null);
+  const [painelRecolhido, setPainelRecolhido] = useState(lerPainelRecolhido);
+  const alternarPainel = useCallback(() => {
+    setPainelRecolhido((r) => {
+      guardarPainelRecolhido(!r);
+      return !r;
+    });
+  }, []);
   // sobe a cada recarga completa; a conversa aberta recarrega junto
   const [versao, setVersao] = useState(0);
   const enfileirar = usarFila();
@@ -256,6 +321,16 @@ export function ChatScreen() {
   const visiveis = useMemo(() => {
     const termo = busca.trim().toLowerCase();
     const digitos = termo.replace(/\D/g, '');
+    // Sem resposta sempre no topo, quem espera há mais tempo primeiro
+    // (pedido dos vendedores, 03/12/2026: respondendo outras, a que
+    // esperava descia na rolagem). Depois, as demais pela mais recente.
+    const porPrioridade = (a: ConversaChat, b: ConversaChat) => {
+      const ea = esperando(a);
+      const eb = esperando(b);
+      if (ea !== eb) return ea ? -1 : 1;
+      if (ea) return (a.esperandoDesde ?? '').localeCompare(b.esperandoDesde ?? '');
+      return porRecentes(a, b);
+    };
     return conversas.filter((c) => {
       if (filtro === 'esperando' && !esperando(c)) return false;
       if (filtro === 'fila' && !naFila(c)) return false;
@@ -265,7 +340,7 @@ export function ChatScreen() {
         `${c.nomeCliente ?? ''} ${c.nomeWhatsapp ?? ''}`.toLowerCase().includes(termo) ||
         (digitos.length >= 3 && (c.telefone ?? '').includes(digitos))
       );
-    });
+    }).sort(porPrioridade);
   }, [conversas, filtro, busca, profile?.id]);
 
   const abrir = (c: ConversaChat) => setAbertaId(c.id);
@@ -421,6 +496,8 @@ export function ChatScreen() {
       ativa={focado}
       minha={minha(aberta)}
       painelAoLado={painelAoLado}
+      painelRecolhido={painelRecolhido}
+      aoAlternarPainel={alternarPainel}
       respostas={respostas}
       aoMudarRespostas={carregarRespostas}
       aoVoltar={duasColunas ? null : () => setAbertaId(null)}
@@ -445,6 +522,8 @@ interface ConversaProps {
   ativa: boolean;
   minha: boolean;
   painelAoLado: boolean;
+  painelRecolhido: boolean;
+  aoAlternarPainel: () => void;
   respostas: RespostaRapida[];
   aoMudarRespostas: () => Promise<void>;
   aoVoltar: (() => void) | null;
@@ -457,6 +536,8 @@ function Conversa({
   ativa,
   minha,
   painelAoLado,
+  painelRecolhido,
+  aoAlternarPainel,
   respostas,
   aoMudarRespostas,
   aoVoltar,
@@ -467,14 +548,18 @@ function Conversa({
   const [erro, setErro] = useState<string | null>(null);
   const [limite, setLimite] = useState(PAGINA_MENSAGENS);
   const [texto, setTexto] = useState('');
-  const [enviando, setEnviando] = useState(false);
   const [executando, setExecutando] = useState(false);
   const [vinculando, setVinculando] = useState(false);
   const [fichaAberta, setFichaAberta] = useState(false);
   const [gravando, setGravando] = useState(false);
   const [anexando, setAnexando] = useState(false);
   const [arquivo, setArquivo] = useState<ArquivoEscolhido | null>(null);
-  const campo = useRef<TextInput>(null);
+  // mensagem que está sendo respondida (citada no próximo envio)
+  const [respondendo, setRespondendo] = useState<MensagemChat | null>(null);
+  // balão em destaque por um instante, depois de tocar numa citação
+  const [destaque, setDestaque] = useState<string | null>(null);
+  const campoRef = useRef<TextInput>(null);
+  const listaRef = useRef<FlatList<MensagemChat>>(null);
   // Cursor no campo; null = no fim. Digitar zera (o aviso de seleção pode
   // chegar antes da mudança de texto e ficar velho).
   const [cursor, setCursor] = useState<number | null>(null);
@@ -544,29 +629,39 @@ function Conversa({
     if (paths.length > 0) preCarregarUrls(paths);
   }, [mensagens]);
 
-  // Envios locais (voz/foto/PDF): o balão sai quando a mensagem do banco,
-  // com o mesmo arquivo, aparece.
+  // Envios locais (texto/voz/foto/PDF): o balão sai quando a mensagem do
+  // banco (mesmo id, ou mesmo arquivo) aparece.
   const todosEnvios = useEnviosLocais();
-  const noBanco = useMemo(() => new Set((mensagens ?? SEM_MENSAGENS).map((m) => m.midiaPath)), [mensagens]);
+  const idsBanco = useMemo(() => new Set((mensagens ?? SEM_MENSAGENS).map((m) => m.id)), [mensagens]);
+  const pathsBanco = useMemo(() => new Set((mensagens ?? SEM_MENSAGENS).map((m) => m.midiaPath)), [mensagens]);
   const locais = useMemo(
-    () => todosEnvios.filter((e) => e.conversaId === conversa.id && !(e.path && noBanco.has(e.path))),
-    [todosEnvios, noBanco, conversa.id]
+    () => todosEnvios.filter((e) => e.conversaId === conversa.id && !envioNoBanco(e, idsBanco, pathsBanco)),
+    [todosEnvios, idsBanco, pathsBanco, conversa.id]
   );
   useEffect(() => {
     removerEnvios(
       todosEnvios
-        .filter((e) => e.conversaId === conversa.id && e.path && noBanco.has(e.path))
+        .filter((e) => e.conversaId === conversa.id && envioNoBanco(e, idsBanco, pathsBanco))
         .map((e) => e.mensagem.id)
     );
-  }, [todosEnvios, noBanco, conversa.id]);
-  // já subiu: se o tempo real não avisar, busca
-  const aguardando = locais.some((e) => e.mensagem.status === 'pendente');
+  }, [todosEnvios, idsBanco, pathsBanco, conversa.id]);
+  // Mídia já subiu: se o tempo real não avisar, busca
+  const aguardando = locais.some((e) => e.input != null && e.mensagem.status === 'pendente');
   useEffect(() => {
     if (aguardando) {
       recarregar();
       aoMudar();
     }
   }, [aguardando]);
+  // Texto já gravado: busca só ele (o tempo real também traz) e a linha da lista
+  const textosGravados = locais.flatMap((e) => (e.input == null && e.idBanco ? [e.idBanco] : [])).join(',');
+  useEffect(() => {
+    if (!textosGravados) return;
+    aoMudarMensagens(
+      textosGravados.split(',').map((id): MudancaChat => ({ tipo: 'mensagem', id, conversaId: conversa.id, removida: false }))
+    );
+    aoMudar();
+  }, [textosGravados]);
 
   // Abrir = lida + registro de acesso (uma vez); com a conversa aberta,
   // cada mensagem nova também já conta como lida.
@@ -617,37 +712,43 @@ function Conversa({
       vendedor: primeiroNome(profile?.nome),
     });
     mudarTexto(inserirResposta(texto, comando, pronta));
-    campo.current?.focus();
+    campoRef.current?.focus();
   };
 
   // Botão ⚡ (no celular "/" dá mais trabalho): abre a mesma lista.
   const abrirRespostas = () => {
     if (!comando) mudarTexto(texto + (texto && !/\s$/.test(texto) ? ' ' : '') + '/');
     setOcultoPara(null);
-    campo.current?.focus();
+    campoRef.current?.focus();
   };
 
-  const enviar = async () => {
+  // Balão na hora e campo livre pra próxima: não espera o banco nem as
+  // recargas. Se falhar, o balão fica vermelho com "Tentar de novo" — o
+  // texto não se perde.
+  const enviar = () => {
     const limpo = texto.trim();
-    if (!limpo || enviando) return;
+    if (!limpo) return;
     // "/ob" sozinho nunca vai pro cliente: vira o texto, para conferir
     const exata = comando && sugestoes.find((r) => r.atalho === comando.termo);
     if (exata && limpo === `/${exata.atalho}`) {
       escolherResposta(exata);
       return;
     }
-    setEnviando(true);
-    try {
-      await repository.enviarTextoChat(conversa.id, limpo);
-      setTexto('');
-      await Promise.all([aoMudar(), recarregar()]);
-    } catch (e) {
-      // o texto fica no campo: ninguém perde o que digitou
-      alertar('Mensagem não enviada', mensagemErro(e));
-    } finally {
-      setEnviando(false);
-    }
+    mudarTexto('');
+    enviarTexto(conversa.id, limpo, respondendo);
+    setRespondendo(null);
   };
+
+  const enviarArquivo = (input: Parameters<typeof enviarMidia>[1]) => {
+    enviarMidia(conversa.id, input, respondendo);
+    setRespondendo(null);
+  };
+
+  const responder = usarEstavel((m: MensagemChat) => {
+    if (ehEnvioLocal(m.id)) return;
+    setRespondendo(m);
+    campoRef.current?.focus();
+  });
 
   const escolher = async (escolha: () => Promise<ArquivoEscolhido | null>) => {
     setAnexando(false);
@@ -677,6 +778,25 @@ function Conversa({
 
   const descartar = usarEstavel((m: MensagemChat) => removerEnvios([m.id]));
 
+  // Tocar na citação: leva até a mensagem original e pisca ela.
+  const timerDestaque = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (timerDestaque.current) clearTimeout(timerDestaque.current);
+  }, []);
+  const abrirCitada = usarEstavel((m: MensagemChat) => {
+    const index = m.respostaId ? invertidas.findIndex((x) => x.id === m.respostaId) : -1;
+    if (index < 0) {
+      if (m.respostaId && temMais) {
+        alertar('Mensagem mais antiga', 'Toque em "Ver mensagens anteriores" para chegar até ela.');
+      }
+      return;
+    }
+    listaRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true });
+    setDestaque(m.respostaId);
+    if (timerDestaque.current) clearTimeout(timerDestaque.current);
+    timerDestaque.current = setTimeout(() => setDestaque(null), 1600);
+  });
+
   // Sem confirmação (pedido do usuário, 05/12/2026): um toque já resolve.
   // Se o cliente escrever de novo, volta para quem estava com ela.
   const resolver = () =>
@@ -703,13 +823,15 @@ function Conversa({
   };
 
   // Enter envia e Shift+Enter quebra linha, só no navegador. Com a lista
-  // do "/" aberta: setas escolhem, Enter/Tab inserem, Esc fecha.
+  // do "/" aberta: setas escolhem, Enter/Tab inserem, Esc fecha. Sem a
+  // lista, Esc cancela a resposta com citação.
   const aoTeclar = (e: any) => {
     if (Platform.OS !== 'web' || e.nativeEvent.isComposing) return; // acento/ideograma em composição
     const tecla = e.nativeEvent.key;
-    if (listaAberta && tecla === 'Escape') {
+    if (tecla === 'Escape' && (listaAberta || respondendo)) {
       e.preventDefault();
-      setOcultoPara(texto);
+      if (listaAberta) setOcultoPara(texto);
+      else setRespondendo(null);
       return;
     }
     if (listaAberta && sugestoes.length > 0) {
@@ -749,6 +871,18 @@ function Conversa({
       }}
     />
   );
+
+  // Gaveta do painel: a largura desliza entre 0 e LARGURA_PAINEL; o
+  // conteúdo fica com largura fixa por dentro (não se espreme no meio).
+  const larguraPainel = useRef(new Animated.Value(painelRecolhido ? 0 : LARGURA_PAINEL)).current;
+  useEffect(() => {
+    Animated.timing(larguraPainel, {
+      toValue: painelRecolhido ? 0 : LARGURA_PAINEL,
+      duration: 240,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [painelRecolhido, larguraPainel]);
 
   const corpo = (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
@@ -817,12 +951,22 @@ function Conversa({
         <View style={styles.flex}>{!erro && <ActivityIndicator style={styles.espera} />}</View>
       ) : (
         <FlatList
+          ref={listaRef}
           style={styles.mensagens}
           contentContainerStyle={styles.mensagensConteudo}
           inverted
           data={invertidas}
           keyExtractor={chaveMensagem}
           keyboardShouldPersistTaps="handled"
+          // sem getItemLayout (altura varia): chega perto e tenta de novo
+          onScrollToIndexFailed={(info) => {
+            listaRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: true });
+            setTimeout(() => {
+              if (info.index < invertidas.length) {
+                listaRef.current?.scrollToIndex({ index: info.index, viewPosition: 0.5, animated: true });
+              }
+            }, 300);
+          }}
           ListFooterComponent={
             temMais ? (
               <Pressable style={styles.verMais} onPress={() => setLimite((l) => l + PAGINA_MENSAGENS)}>
@@ -838,10 +982,14 @@ function Conversa({
                 {mudouDia && <Text style={styles.dia}>{rotuloDia(m.criadoEm)}</Text>}
                 <Balao
                   mensagem={m}
+                  nomeCliente={nomeConversa(conversa)}
+                  destacada={destaque === m.id}
                   podeReenviar={conversa.podeResponder}
                   aoReenviar={reenviar}
                   aoBaixarDeNovo={baixarDeNovo}
                   aoDescartar={descartar}
+                  aoResponder={conversa.podeResponder ? responder : undefined}
+                  aoAbrirCitada={abrirCitada}
                 />
               </View>
             );
@@ -870,14 +1018,29 @@ function Conversa({
         />
       )}
 
+      {conversa.podeResponder && respondendo && (
+        <View style={styles.respondendo}>
+          <View style={styles.flex}>
+            <Citacao
+              direcao={respondendo.direcao}
+              autor={autorCitada(respondendo.direcao, respondendo.nomeAutor, nomeConversa(conversa))}
+              texto={textoCitada(respondendo.tipo, respondendo.texto)}
+            />
+          </View>
+          <Pressable onPress={() => setRespondendo(null)} hitSlop={10} accessibilityLabel="Cancelar resposta">
+            <Ionicons name="close" size={22} color={colors.textSecondary} />
+          </Pressable>
+        </View>
+      )}
+
       {conversa.podeResponder && gravando ? (
         <GravadorAudio
           ativa={ativa}
           aoFechar={() => setGravando(false)}
-          aoEnviar={(audio) => enviarMidia(conversa.id, audio)}
+          aoEnviar={enviarArquivo}
         />
       ) : conversa.podeResponder ? (
-        <View style={styles.escrever}>
+        <View style={[styles.escrever, respondendo && styles.semBordaTopo]}>
           <Pressable
             style={styles.anexar}
             onPress={() => setAnexando((a) => !a)}
@@ -889,7 +1052,7 @@ function Conversa({
             <Ionicons name="flash-outline" size={22} color={colors.navy} />
           </Pressable>
           <TextInput
-            ref={campo}
+            ref={campoRef}
             style={styles.campo}
             placeholder="Escreva ou digite / para respostas"
             placeholderTextColor={colors.textMuted}
@@ -900,22 +1063,18 @@ function Conversa({
             multiline
             maxLength={4000}
           />
-          {!texto.trim() && !enviando && suportaGravar() ? (
+          {!texto.trim() && suportaGravar() ? (
             <Pressable style={styles.enviar} onPress={() => setGravando(true)} accessibilityLabel="Gravar áudio">
               <Ionicons name="mic" size={22} color={colors.white} />
             </Pressable>
           ) : (
             <Pressable
-              style={[styles.enviar, (!texto.trim() || enviando) && styles.desabilitado]}
+              style={[styles.enviar, !texto.trim() && styles.desabilitado]}
               onPress={enviar}
-              disabled={!texto.trim() || enviando}
+              disabled={!texto.trim()}
               accessibilityLabel="Enviar mensagem"
             >
-              {enviando ? (
-                <ActivityIndicator color={colors.white} size="small" />
-              ) : (
-                <Ionicons name="send" size={20} color={colors.white} />
-              )}
+              <Ionicons name="send" size={20} color={colors.white} />
             </Pressable>
           )}
         </View>
@@ -930,7 +1089,7 @@ function Conversa({
           arquivo={arquivo}
           destinatario={nomeConversa(conversa)}
           aoFechar={() => setArquivo(null)}
-          aoEnviar={(legenda) => enviarMidia(conversa.id, { ...arquivo, texto: legenda })}
+          aoEnviar={(legenda) => enviarArquivo({ ...arquivo, texto: legenda })}
         />
       )}
 
@@ -940,7 +1099,7 @@ function Conversa({
           ehGestor={profile?.role === 'gestor'}
           aoFechar={() => {
             setGerenciando(false);
-            campo.current?.focus();
+            campoRef.current?.focus();
           }}
           aoMudar={aoMudarRespostas}
         />
@@ -977,7 +1136,19 @@ function Conversa({
   return (
     <View style={[styles.flex, styles.comPainel]}>
       {corpo}
-      <View style={styles.colunaPainel}>{painel}</View>
+      <Animated.View style={[styles.gaveta, { width: larguraPainel }]}>
+        <View style={styles.gavetaConteudo} pointerEvents={painelRecolhido ? 'none' : 'auto'}>
+          <View style={styles.colunaPainel}>{painel}</View>
+        </View>
+        <Pressable
+          onPress={aoAlternarPainel}
+          style={(estado) => [styles.alca, (estado as { hovered?: boolean }).hovered && styles.alcaHover]}
+          accessibilityRole="button"
+          accessibilityLabel={painelRecolhido ? 'Mostrar os dados do cliente' : 'Recolher os dados do cliente'}
+        >
+          <Ionicons name={painelRecolhido ? 'chevron-back' : 'chevron-forward'} size={14} color={colors.navy} />
+        </Pressable>
+      </Animated.View>
     </View>
   );
 }
@@ -999,53 +1170,167 @@ function Anexo({ icone, rotulo, aoTocar }: { icone: 'camera' | 'image' | 'docume
   );
 }
 
+interface CitacaoProps {
+  direcao: MensagemChat['direcao'] | null;
+  autor: string;
+  texto: string;
+  aoTocar?: () => void;
+}
+
+function Citacao({ direcao, autor, texto, aoTocar }: CitacaoProps) {
+  const cor = COR_CITADA[direcao ?? 'enviada'];
+  return (
+    <Pressable
+      style={[styles.citacao, { borderLeftColor: cor }]}
+      onPress={aoTocar}
+      disabled={!aoTocar}
+      accessibilityLabel={`Resposta a ${autor}: ${texto}`}
+    >
+      <Text style={[styles.citacaoAutor, { color: cor }]} numberOfLines={1}>
+        {autor}
+      </Text>
+      <Text style={styles.citacaoTexto} numberOfLines={2}>
+        {texto}
+      </Text>
+    </Pressable>
+  );
+}
+
+// Arrastar o balão para a direita = responder, como no WhatsApp. Só no
+// celular: no navegador arrastar seleciona o texto, e lá a resposta sai
+// pelo botão que aparece ao passar o mouse.
+const ARRASTO_RESPONDER = 60;
+
+function usarArrastoResponder(aoResponder: (() => void) | null) {
+  const x = useRef(new Animated.Value(0)).current;
+  const acao = useRef(aoResponder);
+  acao.current = aoResponder;
+  const pan = useMemo(() => {
+    const voltar = () => Animated.spring(x, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start();
+    return PanResponder.create({
+      // só arrasto claramente horizontal: o vertical continua rolando a lista
+      onMoveShouldSetPanResponder: (_, g) => acao.current != null && g.dx > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderMove: (_, g) => x.setValue(Math.max(0, Math.min(g.dx, ARRASTO_RESPONDER + 20))),
+      onPanResponderRelease: (_, g) => {
+        if (g.dx >= ARRASTO_RESPONDER) acao.current?.();
+        voltar();
+      },
+      onPanResponderTerminate: voltar,
+    });
+  }, [x]);
+  const opacidade = x.interpolate({ inputRange: [0, ARRASTO_RESPONDER], outputRange: [0, 1], extrapolate: 'clamp' });
+  return { x, opacidade, handlers: Platform.OS === 'web' ? {} : pan.panHandlers };
+}
+
 interface BalaoProps {
   mensagem: MensagemChat;
+  nomeCliente: string;
+  destacada: boolean;
   podeReenviar: boolean;
   aoReenviar: (m: MensagemChat) => void;
   aoBaixarDeNovo: (m: MensagemChat) => void;
   aoDescartar: (m: MensagemChat) => void;
+  // ausente = prazo de resposta encerrado
+  aoResponder?: (m: MensagemChat) => void;
+  aoAbrirCitada: (m: MensagemChat) => void;
 }
 
-const Balao = React.memo(function Balao({ mensagem: m, podeReenviar, aoReenviar, aoBaixarDeNovo, aoDescartar }: BalaoProps) {
+const Balao = React.memo(function Balao({
+  mensagem: m,
+  nomeCliente,
+  destacada,
+  podeReenviar,
+  aoReenviar,
+  aoBaixarDeNovo,
+  aoDescartar,
+  aoResponder,
+  aoAbrirCitada,
+}: BalaoProps) {
   const enviada = m.direcao === 'enviada';
   const falhou = m.status === 'falhou';
+  // envio local ainda não tem id no banco: não dá pra citar
+  const responder = aoResponder && !ehEnvioLocal(m.id) ? () => aoResponder(m) : null;
+  const arrasto = usarArrastoResponder(responder);
+  const [mouseSobre, setMouseSobre] = useState(false);
+  const temCitada = m.respostaId != null || m.respostaTexto != null || m.respostaDirecao != null;
+  const hover =
+    Platform.OS === 'web' && responder
+      ? {
+          // move também: balão que nasce embaixo do mouse não recebe "enter"
+          onPointerEnter: () => setMouseSobre(true),
+          onPointerMove: () => setMouseSobre(true),
+          onPointerLeave: () => setMouseSobre(false),
+        }
+      : {};
   return (
-    <View style={[styles.balao, enviada ? styles.balaoEnviado : styles.balaoRecebido, falhou && styles.balaoFalhou]}>
-      {enviada && m.nomeAutor && <Text style={styles.balaoAutor}>{nomeCurto(m.nomeAutor)}</Text>}
-      {m.tipo !== 'texto' &&
-        (ROTULO_SEM_ARQUIVO[m.tipo] ? (
-          <Text style={styles.balaoMidia}>{ROTULO_SEM_ARQUIVO[m.tipo]} · veja no celular da loja</Text>
-        ) : (
-          <MidiaBalao mensagem={m} aoBaixarDeNovo={() => aoBaixarDeNovo(m)} />
-        ))}
-      {/* documento sem legenda chega com o nome do arquivo no texto */}
-      {!!m.texto && !(m.tipo === 'documento' && m.midiaStatus === 'pronta' && (!m.midiaNome || m.texto === m.midiaNome)) && (
-        <Text style={styles.balaoTexto} selectable>
-          {m.texto}
-        </Text>
-      )}
-      <View style={styles.balaoRodape}>
-        <Text style={styles.balaoHora}>{hora(m.criadoEm)}</Text>
-        {enviada && <IconeStatus status={m.status} />}
-      </View>
-      {falhou && (
-        <>
-          <Text style={styles.balaoErro}>{m.erro ?? 'Falha ao enviar.'}</Text>
-          <View style={styles.linha}>
-            {podeReenviar && (
-              <Pressable onPress={() => aoReenviar(m)} hitSlop={6}>
-                <Text style={styles.reenviar}>Tentar de novo</Text>
-              </Pressable>
-            )}
-            {ehEnvioLocal(m.id) && (
-              <Pressable onPress={() => aoDescartar(m)} hitSlop={6}>
-                <Text style={styles.reenviar}>Descartar</Text>
-              </Pressable>
-            )}
-          </View>
-        </>
-      )}
+    <View {...arrasto.handlers} {...hover}>
+      <Animated.View
+        style={[
+          styles.balao,
+          enviada ? styles.balaoEnviado : styles.balaoRecebido,
+          falhou && styles.balaoFalhou,
+          destacada && styles.balaoDestacado,
+          { transform: [{ translateX: arrasto.x }] },
+        ]}
+      >
+        {responder && Platform.OS !== 'web' && (
+          <Animated.View style={[styles.arrastoIcone, { opacity: arrasto.opacidade }]} pointerEvents="none">
+            <Ionicons name="arrow-undo" size={18} color={colors.navy} />
+          </Animated.View>
+        )}
+        {responder && mouseSobre && (
+          <Pressable
+            style={[styles.responderMouse, enviada ? styles.responderMouseEnviada : styles.responderMouseRecebida]}
+            onPress={responder}
+            accessibilityLabel="Responder"
+          >
+            <Ionicons name="arrow-undo" size={16} color={colors.navy} />
+          </Pressable>
+        )}
+        {enviada && m.nomeAutor && <Text style={styles.balaoAutor}>{nomeCurto(m.nomeAutor)}</Text>}
+        {temCitada && (
+          <Citacao
+            direcao={m.respostaDirecao}
+            autor={autorCitada(m.respostaDirecao, m.respostaAutor, nomeCliente)}
+            texto={textoCitada(m.respostaTipo, m.respostaTexto)}
+            aoTocar={m.respostaId ? () => aoAbrirCitada(m) : undefined}
+          />
+        )}
+        {m.tipo !== 'texto' &&
+          (ROTULO_SEM_ARQUIVO[m.tipo] ? (
+            <Text style={styles.balaoMidia}>{ROTULO_SEM_ARQUIVO[m.tipo]} · veja no celular da loja</Text>
+          ) : (
+            <MidiaBalao mensagem={m} aoBaixarDeNovo={() => aoBaixarDeNovo(m)} />
+          ))}
+        {/* documento sem legenda chega com o nome do arquivo no texto */}
+        {!!m.texto && !(m.tipo === 'documento' && m.midiaStatus === 'pronta' && (!m.midiaNome || m.texto === m.midiaNome)) && (
+          <Text style={styles.balaoTexto} selectable>
+            {m.texto}
+          </Text>
+        )}
+        <View style={styles.balaoRodape}>
+          <Text style={styles.balaoHora}>{hora(m.criadoEm)}</Text>
+          {enviada && <IconeStatus status={m.status} />}
+        </View>
+        {falhou && (
+          <>
+            <Text style={styles.balaoErro}>{m.erro ?? 'Falha ao enviar.'}</Text>
+            <View style={styles.linha}>
+              {podeReenviar && (
+                <Pressable onPress={() => aoReenviar(m)} hitSlop={6}>
+                  <Text style={styles.reenviar}>Tentar de novo</Text>
+                </Pressable>
+              )}
+              {ehEnvioLocal(m.id) && (
+                <Pressable onPress={() => aoDescartar(m)} hitSlop={6}>
+                  <Text style={styles.reenviar}>Descartar</Text>
+                </Pressable>
+              )}
+            </View>
+          </>
+        )}
+      </Animated.View>
     </View>
   );
 });
@@ -1174,10 +1459,33 @@ const styles = StyleSheet.create({
   },
   colunaConversa: { flex: 1 },
   comPainel: { flexDirection: 'row' },
+  gaveta: { flexGrow: 0, flexShrink: 0, zIndex: 2 },
+  // conteúdo preso à direita: ao fechar, ele sai deslizando pela borda
+  gavetaConteudo: { flex: 1, overflow: 'hidden', alignItems: 'flex-end' },
+  alca: {
+    position: 'absolute',
+    left: -16,
+    top: '50%',
+    marginTop: -32,
+    width: 16,
+    height: 64,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderTopLeftRadius: 8,
+    borderBottomLeftRadius: 8,
+    borderWidth: 1,
+    borderRightWidth: 0,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+    shadowColor: '#000',
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    shadowOffset: { width: -1, height: 0 },
+  },
+  alcaHover: { backgroundColor: '#E8EEF7' },
   colunaPainel: {
-    flexGrow: 0,
-    flexShrink: 0,
-    flexBasis: 320,
+    flex: 1,
+    width: LARGURA_PAINEL,
     borderLeftWidth: 1,
     borderLeftColor: colors.border,
     backgroundColor: colors.white,
@@ -1312,6 +1620,50 @@ const styles = StyleSheet.create({
   balaoRecebido: { alignSelf: 'flex-start', backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border },
   balaoEnviado: { alignSelf: 'flex-end', backgroundColor: '#DCF1E4' },
   balaoFalhou: { backgroundColor: '#FEF2F2' },
+  balaoDestacado: { backgroundColor: '#FEF3C7' },
+  citacao: {
+    borderLeftWidth: 4,
+    borderRadius: 6,
+    backgroundColor: 'rgba(0, 0, 0, 0.05)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    marginBottom: 4,
+  },
+  citacaoAutor: { fontSize: 12, fontWeight: '700' },
+  citacaoTexto: { fontSize: 13, color: colors.textSecondary },
+  // acompanha o balão, do lado de fora à esquerda
+  arrastoIcone: {
+    position: 'absolute',
+    left: -30,
+    top: 0,
+    bottom: 0,
+    justifyContent: 'center',
+  },
+  responderMouse: {
+    position: 'absolute',
+    top: 4,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  responderMouseRecebida: { right: -34 },
+  responderMouseEnviada: { left: -34 },
+  semBordaTopo: { borderTopWidth: 0 },
+  respondendo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    backgroundColor: colors.white,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
   balaoAutor: { fontSize: 11, fontWeight: '700', color: colors.navyLight, marginBottom: 2 },
   balaoMidia: { fontSize: 13, fontStyle: 'italic', color: colors.textSecondary },
   balaoTexto: { fontSize: 15, lineHeight: 20, color: colors.textPrimary },

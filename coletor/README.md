@@ -697,6 +697,11 @@ recebidos. Até 16 MB por arquivo, no bucket privado `chat`.
    `expo-document-picker`, `expo-image`, `expo-image-manipulator`); no APK antigo esses botões não aparecem e o resto
    funciona por OTA.
 
+Duração do áudio que chega (02/12/2026): o "Normalizar evento" do Receber manda
+`segundos` (`audioMessage.seconds`) e `chat_processar_eventos` grava em
+`midia_segundos` (versão de `migracao_chat_distribuicao.sql`). Áudio anterior
+fica sem duração até tocar.
+
 Voz do Android é gravada em AAC ADTS de propósito (ver `app/src/lib/audioChat.ts`).
 Se o recebido ficar "não pôde ser carregado", ver a resposta do nó `Baixar da
 Evolution`: o erro `reading 'ephemeralMessage'` sugere que a Evolution não achou a
@@ -778,6 +783,47 @@ entra. No PC com tela de 1200 px ou mais fica numa coluna à direita; no
 celular, tocar no nome do cliente (ou no ícone ao lado) abre a ficha. Só app
 (`components/PainelClienteChat.tsx`, `getPainelClienteChat`): sem migração e
 sem n8n; lê as mesmas views das telas de clientes.
+
+### Transcrição dos áudios, só para análise (02/12/2026)
+
+Decisão do usuário: transcrever para avaliar o atendimento, **sem mostrar no
+chat** por enquanto. O texto fica em `chat_transcricoes`, sem acesso pelo app.
+Entram áudios recebidos e enviados que estão no Storage (os antigos também, até
+90 dias), menos envio que falhou e conversa "Não é atendimento".
+
+1. Rodar `supabase/migracao_chat_transcricao.sql`.
+2. n8n: importar `chat_whatsapp_transcricao.n8n.json`, conferir as credenciais
+   ("Supabase Postgres", "Supabase account", "OpenAi account") e publicar.
+3. Depois de 5 a 10 min: `select status, count(*) from chat_transcricoes group by status;`
+   (outras consultas no fim do SQL).
+
+Modelo: `MODELO` no nó "Preparar envio" (`gpt-4o-mini-transcribe`; alternativa
+`whisper-1`). Até 3 tentativas por áudio; falha da OpenAI (chave, limite, fora
+do ar) não gasta tentativa. A voz gravada pelo app no Android é AAC sem
+extensão que a OpenAI aceite e vai como `.m4a`: se esses áudios falharem com
+"Invalid file format", a saída é pedir à Evolution a versão convertida.
+
+### Responder em cima de uma mensagem (03/12/2026)
+
+Como no WhatsApp: no celular, arrastar o balão para a direita; no PC, passar o
+mouse e clicar na setinha ao lado. Aparece "Respondendo a ..." acima do campo
+(X ou Esc cancela) e a mensagem, o áudio ou o arquivo seguinte sai citando a
+outra. Quando o cliente responde em cima de uma mensagem, o balão dele mostra a
+citada; tocar na citação leva até a original.
+
+1. Rodar `supabase/migracao_chat_responder.sql` (o app antigo continua
+   enviando normal).
+2. n8n "Receber", nó **Normalizar evento**: colar a função `citacao` antes de
+   `const STATUS = {` e a linha `...citacao(d, m, jids),` logo depois de
+   `segundos:` (ver `chat_whatsapp_receber.n8n.json`).
+3. n8n "Enviar": no **Enviar texto (Evolution)**, o JSON do corpo ganha o
+   `quoted`; no **Montar envio**, a constante `citar` e `...citar` nos dois
+   corpos (ver `chat_whatsapp_enviar.n8n.json`). Editar à mão, sem reimportar.
+4. Publicar o app (site + OTA). Sem APK novo: só usa recursos do React Native.
+
+Citada que ainda não saiu pelo WhatsApp (sem `wa_id`) sai sem citar. Citada
+anterior ao chat aparece com a prévia que o próprio WhatsApp manda, sem o toque
+que leva até ela.
 
 ### Respostas rápidas com "/" (05/12/2026)
 

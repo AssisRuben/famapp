@@ -340,7 +340,9 @@ export interface DataRepository {
   getMensagensChat(conversaId: string, limite: number): Promise<MensagemChat[]>;
   getMensagensChatPorId(conversaId: string, ids: string[]): Promise<MensagemChat[]>;
   contarNaoLidasChat(): Promise<number>;
-  enviarTextoChat(conversaId: string, texto: string): Promise<void>;
+  // Devolve o id da mensagem gravada (o balão local troca por ela).
+  // respostaId: responde em cima dessa mensagem (como no WhatsApp).
+  enviarTextoChat(conversaId: string, texto: string, respostaId?: string | null): Promise<string | null>;
   // Voz, foto (JPG/PNG) e PDF: sobe pro bucket privado e põe na fila.
   // Repetir com o MESMO path é seguro: não manda em dobro.
   novoCaminhoMidiaChat(extensao: string): Promise<string>;
