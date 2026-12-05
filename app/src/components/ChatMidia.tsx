@@ -16,6 +16,7 @@ import { colors } from '../theme/colors';
 import { alertar } from '../lib/alert';
 import { AudioGravado, criarTocador, EstadoTocador, Gravacao, iniciarGravacao, suportaTocar, Tocador } from '../lib/audioChat';
 import { ArquivoEscolhido, esquecerUrl, urlMidia, useUrlMidia } from '../lib/midiaChat';
+import { CapaPdf, gerarCapaPdf, suportaCapaPdf } from '../lib/capaPdf';
 import { MensagemChat } from '../types/domain';
 
 const MAX_SEGUNDOS = 300;
@@ -338,8 +339,35 @@ interface PreviaProps {
   aoEnviar: (legenda: string) => void;
 }
 
+function formatarTamanho(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} kB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
+}
+
 export function PreviaArquivo({ arquivo, destinatario, aoFechar, aoEnviar }: PreviaProps) {
   const [legenda, setLegenda] = useState('');
+  const ehPdf = arquivo.mime === 'application/pdf';
+  // undefined = desenhando; null = não deu (fica o ícone)
+  const [capa, setCapa] = useState<CapaPdf | null | undefined>(ehPdf && suportaCapaPdf() ? undefined : null);
+
+  useEffect(() => {
+    if (capa !== undefined) return;
+    let vivo = true;
+    gerarCapaPdf(arquivo.uri)
+      .catch(() => null)
+      .then((c) => vivo && setCapa(c));
+    return () => {
+      vivo = false;
+    };
+  }, [arquivo.uri]);
+
+  const detalhes = [
+    capa?.paginas ? (capa.paginas === 1 ? '1 página' : `${capa.paginas} páginas`) : null,
+    'PDF',
+    arquivo.tamanho ? formatarTamanho(arquivo.tamanho) : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   const enviar = () => {
     aoEnviar(legenda.trim());
@@ -356,12 +384,26 @@ export function PreviaArquivo({ arquivo, destinatario, aoFechar, aoEnviar }: Pre
           {arquivo.mime.startsWith('image/') ? (
             <Image source={{ uri: arquivo.uri }} style={styles.previaImagem} resizeMode="contain" />
           ) : (
-            <View style={styles.arquivo}>
-              <Ionicons name="document-text" size={30} color={colors.navy} />
-              <Text style={[styles.arquivoNome, styles.arquivoInfo]} numberOfLines={2}>
-                {arquivo.nome}
-              </Text>
-            </View>
+            <>
+              {capa === undefined ? (
+                <View style={[styles.previaCapa, styles.centro]}>
+                  <ActivityIndicator />
+                </View>
+              ) : capa ? (
+                <View style={styles.previaCapa}>
+                  <Image source={{ uri: capa.uri }} style={styles.previaCapaImagem} resizeMode="contain" />
+                </View>
+              ) : null}
+              <View style={styles.arquivo}>
+                <Ionicons name="document-text" size={30} color={colors.navy} />
+                <View style={styles.arquivoInfo}>
+                  <Text style={styles.arquivoNome} numberOfLines={2}>
+                    {arquivo.nome}
+                  </Text>
+                  {ehPdf && <Text style={styles.arquivoDetalhe}>{detalhes}</Text>}
+                </View>
+              </View>
+            </>
           )}
           <TextInput
             style={styles.previaLegenda}
@@ -453,6 +495,17 @@ const styles = StyleSheet.create({
   previa: { width: '100%', maxWidth: 460, backgroundColor: colors.white, borderRadius: 14, padding: 16, gap: 12 },
   previaTitulo: { fontSize: 16, fontWeight: '700', color: colors.textPrimary },
   previaImagem: { width: '100%', height: 300, borderRadius: 8, backgroundColor: colors.background },
+  // capa do PDF: folha branca sobre fundo cinza, como no WhatsApp
+  previaCapa: {
+    height: 320,
+    borderRadius: 8,
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 8,
+  },
+  previaCapaImagem: { width: '100%', height: '100%' },
+  arquivoDetalhe: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
   previaLegenda: {
     backgroundColor: colors.background,
     borderRadius: 8,

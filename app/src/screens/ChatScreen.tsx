@@ -677,17 +677,13 @@ function Conversa({
 
   const descartar = usarEstavel((m: MensagemChat) => removerEnvios([m.id]));
 
+  // Sem confirmação (pedido do usuário, 05/12/2026): um toque já resolve.
+  // Se o cliente escrever de novo, volta para quem estava com ela.
   const resolver = () =>
-    confirmar(
-      'Resolver conversa',
-      'Ela sai da sua lista. Se o cliente escrever de novo, volta para quem estava com ela (se estiver em atendimento).',
-      () =>
-        executar('Não foi possível resolver', async () => {
-          await repository.resolverConversaChat(conversa.id);
-          aoVoltar?.();
-        }),
-      { textoConfirmar: 'Resolver' }
-    );
+    executar('Não foi possível resolver', async () => {
+      await repository.resolverConversaChat(conversa.id);
+      aoVoltar?.();
+    });
 
   const marcarAtendimento = () => {
     const marcar = () =>
