@@ -14,6 +14,8 @@ export interface ArquivoEscolhido {
   mime: string;
   extensao: string;
   nome: string | null;
+  // em bytes, quando o seletor informa
+  tamanho?: number | null;
 }
 
 // Mesmo cuidado do audioChat.ts: módulo nativo que o APK antigo não tem.
@@ -49,7 +51,7 @@ export async function escolherPdf(): Promise<ArquivoEscolhido | null> {
     throw new Error('Escolha um arquivo PDF.');
   }
   if ((arquivo.size ?? 0) > LIMITE_BYTES) throw new Error('O PDF passa de 16 MB.');
-  return { uri: arquivo.uri, mime: 'application/pdf', extensao: 'pdf', nome: arquivo.name };
+  return { uri: arquivo.uri, mime: 'application/pdf', extensao: 'pdf', nome: arquivo.name, tamanho: arquivo.size ?? null };
 }
 
 // ---------- LINKS TEMPORÁRIOS ----------

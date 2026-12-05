@@ -1241,6 +1241,17 @@ export type MudancaChat =
   // conversaId null: exclusão só traz o id da linha
   | { tipo: 'mensagem'; id: string; conversaId: string | null; removida: boolean };
 
+// Resposta rápida do chat ("/ob" -> texto). supabase/migracao_chat_respostas_rapidas.sql
+export interface RespostaRapida {
+  id: string;
+  // sem a "/"
+  atalho: string;
+  // pode ter {cliente} e {vendedor}; a troca é feita ao escolher
+  texto: string;
+  // true = da loja (gestor cadastra); false = pessoal de quem está logado
+  daLoja: boolean;
+}
+
 export interface StatusChat {
   // false = chat_config.instancia ainda não preenchida
   configurado: boolean;

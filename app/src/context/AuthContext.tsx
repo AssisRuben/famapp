@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 import { repository } from '../data';
 import { limparCacheImagens } from '../lib/cacheImagens';
 import { limparEnvios } from '../lib/enviosChat';
+import { limparFotosChat } from '../lib/fotosChat';
 import { limparLinksMidia } from '../lib/midiaChat';
 import { obterPushToken } from '../lib/notifications';
 import { withTimeout } from '../lib/timeout';
@@ -74,6 +75,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // fotos e áudios do chat não ficam pro próximo usuário do aparelho
     limparLinksMidia();
     limparEnvios();
+    limparFotosChat();
     limparCacheImagens().catch(() => {});
     setProfile(null);
   };

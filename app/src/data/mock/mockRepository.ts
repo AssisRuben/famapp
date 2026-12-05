@@ -48,6 +48,7 @@ import {
   MensagemChat,
   MudancaChat,
   PerformanceChat,
+  RespostaRapida,
   StatusChat,
   Pendencia,
   Profile,
@@ -2001,6 +2002,38 @@ class MockRepository implements DataRepository {
   }
 
   private chatPlantao = false;
+
+  private respostasRapidas: RespostaRapida[] = [
+    { id: '1', atalho: 'ob', texto: 'Obrigado, foi um prazer te atender.', daLoja: true },
+    { id: '2', atalho: 'horario', texto: 'Funcionamos de segunda a sábado, das 7h às 22h.', daLoja: true },
+    { id: '3', atalho: 'oi', texto: 'Bom dia, {cliente}! Aqui é {vendedor} e vou fazer seu atendimento.', daLoja: false },
+  ];
+
+  // sem Evolution no mock: ninguém tem foto
+  async getFotosChat(conversaIds: string[]): Promise<Record<string, string | null>> {
+    return Object.fromEntries(conversaIds.map((id) => [id, null]));
+  }
+
+  async getRespostasRapidas(): Promise<RespostaRapida[]> {
+    return delay([...this.respostasRapidas].sort((a, b) => a.atalho.localeCompare(b.atalho)));
+  }
+
+  async salvarRespostaRapida(id: string | null, atalho: string, texto: string, daLoja: boolean): Promise<void> {
+    // como no banco: o tipo (loja/pessoal) não muda depois de criada
+    const tipoLoja = id == null ? daLoja : this.respostasRapidas.find((r) => r.id === id)?.daLoja;
+    if (this.respostasRapidas.some((r) => r.id !== id && r.atalho === atalho && r.daLoja === tipoLoja)) {
+      throw new Error(`Já existe uma resposta com o atalho /${atalho}.`);
+    }
+    if (id == null) {
+      this.respostasRapidas.push({ id: String(Date.now()), atalho, texto, daLoja });
+      return;
+    }
+    this.respostasRapidas = this.respostasRapidas.map((r) => (r.id === id ? { ...r, atalho, texto } : r));
+  }
+
+  async apagarRespostaRapida(id: string): Promise<void> {
+    this.respostasRapidas = this.respostasRapidas.filter((r) => r.id !== id);
+  }
 
   async getPlantaoChat(): Promise<boolean> {
     return this.chatPlantao;

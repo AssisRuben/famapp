@@ -16,12 +16,16 @@ import {
   TextInput,
   useWindowDimensions,
   View,
+  ViewToken,
 } from 'react-native';
 import { useIsFocused, useRoute } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import { GravadorAudio, MidiaBalao, PreviaArquivo } from '../components/ChatMidia';
 import { PainelCliente } from '../components/PainelClienteChat';
+import { GerenciarRespostas, SugestoesRespostas } from '../components/RespostasRapidas';
+import { AvatarConversa } from '../components/AvatarConversa';
+import { pedirFotos } from '../lib/fotosChat';
 import { repository } from '../data';
 import { colors } from '../theme/colors';
 import { alertar, confirmar } from '../lib/alert';
@@ -41,7 +45,8 @@ import { aplicar, reaproveitar } from '../lib/mesclar';
 import { suportaGravar } from '../lib/audioChat';
 import { ArquivoEscolhido, escolherFoto, escolherPdf, preCarregarUrls, suportaDocumento } from '../lib/midiaChat';
 import { nomeCurto } from '../lib/format';
-import { ClienteBusca, ConversaChat, MensagemChat, MudancaChat, StatusChat } from '../types/domain';
+import { comandoNoCursor, filtrarRespostas, inserirResposta, preencherResposta, primeiroNome } from '../lib/respostasRapidas';
+import { ClienteBusca, ConversaChat, MensagemChat, MudancaChat, RespostaRapida, StatusChat } from '../types/domain';
 
 // A partir daqui (PC do balcão) lista e conversa ficam lado a lado.
 const LARGURA_DUAS_COLUNAS = 800;
@@ -68,6 +73,8 @@ function guardarPainelRecolhido(recolhido: boolean) {
   }
 }
 const PAGINA_MENSAGENS = 50;
+// conta como "na tela" com metade do item à vista
+const VISIBILIDADE = { itemVisiblePercentThreshold: 50 };
 const SEM_MENSAGENS: MensagemChat[] = [];
 
 type Filtro = 'esperando' | 'fila' | 'minhas' | 'todas';
@@ -213,6 +220,20 @@ export function ChatScreen() {
     limparCacheVencido().catch(() => {});
   }, []);
 
+  // Respostas rápidas ("/"): da loja + pessoais. Sem a migração, fica vazia.
+  const [respostas, setRespostas] = useState<RespostaRapida[]>([]);
+  const carregarRespostas = useCallback(
+    () =>
+      repository
+        .getRespostasRapidas()
+        .then(setRespostas)
+        .catch(() => {}),
+    []
+  );
+  useEffect(() => {
+    if (focado) carregarRespostas();
+  }, [focado, carregarRespostas]);
+
   // "Estou em atendimento"; null = migração de performance não instalada
   const [plantao, setPlantao] = useState<boolean | null>(null);
   useEffect(() => {
@@ -324,6 +345,12 @@ export function ChatScreen() {
 
   const abrir = (c: ConversaChat) => setAbertaId(c.id);
 
+  // Foto só das conversas que aparecem na tela (identidade fixa: a
+  // FlatList não aceita trocar esta função).
+  const aoVerConversas = useRef(({ viewableItems }: { viewableItems: ViewToken<ConversaChat>[] }) => {
+    pedirFotos(viewableItems.map((v) => v.item.id));
+  }).current;
+
   // Fila e Minhas contam conversas com mensagem NÃO LIDA (zera ao abrir);
   // Esperando conta quem está sem resposta (só zera ao responder/resolver).
   const naoLida = (c: ConversaChat) => c.naoLidas > 0;
@@ -401,6 +428,8 @@ export function ChatScreen() {
         <FlatList
           data={visiveis}
           keyExtractor={(c) => c.id}
+          onViewableItemsChanged={aoVerConversas}
+          viewabilityConfig={VISIBILIDADE}
           ListEmptyComponent={
             <Text style={styles.vazio}>
               {busca.trim()
@@ -414,9 +443,7 @@ export function ChatScreen() {
           }
           renderItem={({ item: c }) => (
             <Pressable style={[styles.item, c.id === abertaId && styles.itemAberto]} onPress={() => abrir(c)}>
-              <View style={styles.avatar}>
-                <Text style={styles.avatarTexto}>{nomeConversa(c).replace(/^[^0-9A-Za-zÀ-ÿ]+/, '').charAt(0).toUpperCase() || '?'}</Text>
-              </View>
+              <AvatarConversa conversaId={c.id} nome={nomeConversa(c)} />
               <View style={styles.itemInfo}>
                 <View style={styles.linha}>
                   <Text style={styles.itemNome} numberOfLines={1}>
@@ -471,6 +498,8 @@ export function ChatScreen() {
       painelAoLado={painelAoLado}
       painelRecolhido={painelRecolhido}
       aoAlternarPainel={alternarPainel}
+      respostas={respostas}
+      aoMudarRespostas={carregarRespostas}
       aoVoltar={duasColunas ? null : () => setAbertaId(null)}
       aoMudar={() => atualizarConversas([aberta.id], [])}
     />
@@ -495,6 +524,8 @@ interface ConversaProps {
   painelAoLado: boolean;
   painelRecolhido: boolean;
   aoAlternarPainel: () => void;
+  respostas: RespostaRapida[];
+  aoMudarRespostas: () => Promise<void>;
   aoVoltar: (() => void) | null;
   aoMudar: () => Promise<void>;
 }
@@ -507,9 +538,12 @@ function Conversa({
   painelAoLado,
   painelRecolhido,
   aoAlternarPainel,
+  respostas,
+  aoMudarRespostas,
   aoVoltar,
   aoMudar,
 }: ConversaProps) {
+  const { profile } = useAuth();
   const [mensagens, setMensagens] = useState<MensagemChat[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [limite, setLimite] = useState(PAGINA_MENSAGENS);
@@ -526,6 +560,13 @@ function Conversa({
   const [destaque, setDestaque] = useState<string | null>(null);
   const campoRef = useRef<TextInput>(null);
   const listaRef = useRef<FlatList<MensagemChat>>(null);
+  // Cursor no campo; null = no fim. Digitar zera (o aviso de seleção pode
+  // chegar antes da mudança de texto e ficar velho).
+  const [cursor, setCursor] = useState<number | null>(null);
+  // Esc fecha a lista do "/" até o texto mudar de novo.
+  const [ocultoPara, setOcultoPara] = useState<string | null>(null);
+  const [selecionada, setSelecionada] = useState(0);
+  const [gerenciando, setGerenciando] = useState(false);
   const acessoRegistrado = useRef(false);
   const montada = useRef(true);
   const enfileirar = usarFila();
@@ -653,13 +694,47 @@ function Conversa({
     }
   };
 
+  // ---------- respostas rápidas ("/") ----------
+  const comando = conversa.podeResponder && !gravando ? comandoNoCursor(texto, cursor ?? texto.length) : null;
+  const sugestoes = useMemo(() => (comando ? filtrarRespostas(respostas, comando.termo) : []), [comando?.termo, respostas]);
+  const listaAberta = comando != null && ocultoPara !== texto;
+  useEffect(() => setSelecionada(0), [comando?.termo]);
+
+  const mudarTexto = (novo: string) => {
+    setTexto(novo);
+    setCursor(null);
+  };
+
+  const escolherResposta = (r: RespostaRapida) => {
+    if (!comando) return;
+    const pronta = preencherResposta(r.texto, {
+      cliente: primeiroNome(conversa.nomeCliente) ?? primeiroNome(conversa.nomeWhatsapp),
+      vendedor: primeiroNome(profile?.nome),
+    });
+    mudarTexto(inserirResposta(texto, comando, pronta));
+    campoRef.current?.focus();
+  };
+
+  // Botão ⚡ (no celular "/" dá mais trabalho): abre a mesma lista.
+  const abrirRespostas = () => {
+    if (!comando) mudarTexto(texto + (texto && !/\s$/.test(texto) ? ' ' : '') + '/');
+    setOcultoPara(null);
+    campoRef.current?.focus();
+  };
+
   // Balão na hora e campo livre pra próxima: não espera o banco nem as
   // recargas. Se falhar, o balão fica vermelho com "Tentar de novo" — o
   // texto não se perde.
   const enviar = () => {
     const limpo = texto.trim();
     if (!limpo) return;
-    setTexto('');
+    // "/ob" sozinho nunca vai pro cliente: vira o texto, para conferir
+    const exata = comando && sugestoes.find((r) => r.atalho === comando.termo);
+    if (exata && limpo === `/${exata.atalho}`) {
+      escolherResposta(exata);
+      return;
+    }
+    mudarTexto('');
     enviarTexto(conversa.id, limpo, respondendo);
     setRespondendo(null);
   };
@@ -722,17 +797,13 @@ function Conversa({
     timerDestaque.current = setTimeout(() => setDestaque(null), 1600);
   });
 
+  // Sem confirmação (pedido do usuário, 05/12/2026): um toque já resolve.
+  // Se o cliente escrever de novo, volta para quem estava com ela.
   const resolver = () =>
-    confirmar(
-      'Resolver conversa',
-      'Ela sai da sua lista. Se o cliente escrever de novo, volta para quem estava com ela (se estiver em atendimento).',
-      () =>
-        executar('Não foi possível resolver', async () => {
-          await repository.resolverConversaChat(conversa.id);
-          aoVoltar?.();
-        }),
-      { textoConfirmar: 'Resolver' }
-    );
+    executar('Não foi possível resolver', async () => {
+      await repository.resolverConversaChat(conversa.id);
+      aoVoltar?.();
+    });
 
   const marcarAtendimento = () => {
     const marcar = () =>
@@ -751,14 +822,32 @@ function Conversa({
     );
   };
 
-  // Enter envia e Shift+Enter quebra linha, só no navegador.
+  // Enter envia e Shift+Enter quebra linha, só no navegador. Com a lista
+  // do "/" aberta: setas escolhem, Enter/Tab inserem, Esc fecha. Sem a
+  // lista, Esc cancela a resposta com citação.
   const aoTeclar = (e: any) => {
-    if (Platform.OS === 'web' && e.nativeEvent.key === 'Escape' && respondendo) {
-      setRespondendo(null);
+    if (Platform.OS !== 'web' || e.nativeEvent.isComposing) return; // acento/ideograma em composição
+    const tecla = e.nativeEvent.key;
+    if (tecla === 'Escape' && (listaAberta || respondendo)) {
+      e.preventDefault();
+      if (listaAberta) setOcultoPara(texto);
+      else setRespondendo(null);
       return;
     }
-    if (Platform.OS !== 'web' || e.nativeEvent.key !== 'Enter' || e.nativeEvent.shiftKey) return;
-    if (e.nativeEvent.isComposing) return; // acento/ideograma em composição
+    if (listaAberta && sugestoes.length > 0) {
+      if (tecla === 'ArrowDown' || tecla === 'ArrowUp') {
+        e.preventDefault();
+        const passo = tecla === 'ArrowDown' ? 1 : -1;
+        setSelecionada((s) => (s + passo + sugestoes.length) % sugestoes.length);
+        return;
+      }
+      if ((tecla === 'Enter' && !e.nativeEvent.shiftKey) || tecla === 'Tab') {
+        e.preventDefault();
+        escolherResposta(sugestoes[Math.min(selecionada, sugestoes.length - 1)]);
+        return;
+      }
+    }
+    if (tecla !== 'Enter' || e.nativeEvent.shiftKey) return;
     e.preventDefault();
     enviar();
   };
@@ -803,6 +892,7 @@ function Conversa({
             <Ionicons name="arrow-back" size={24} color={colors.navy} />
           </Pressable>
         )}
+        <AvatarConversa conversaId={conversa.id} nome={nomeConversa(conversa)} tamanho={38} pedir />
         <Pressable style={styles.flex} onPress={() => (comFicha ? setFichaAberta(true) : setVinculando(true))}>
           <Text style={styles.cabecalhoNome} numberOfLines={1}>
             {nomeConversa(conversa)}
@@ -917,6 +1007,17 @@ function Conversa({
         </View>
       )}
 
+      {listaAberta && comando && (
+        <SugestoesRespostas
+          sugestoes={sugestoes}
+          selecionada={selecionada}
+          termo={comando.termo}
+          semNenhuma={respostas.length === 0}
+          aoEscolher={escolherResposta}
+          aoGerenciar={() => setGerenciando(true)}
+        />
+      )}
+
       {conversa.podeResponder && respondendo && (
         <View style={styles.respondendo}>
           <View style={styles.flex}>
@@ -947,13 +1048,17 @@ function Conversa({
           >
             <Ionicons name={anexando ? 'close' : 'attach'} size={24} color={colors.navy} />
           </Pressable>
+          <Pressable style={styles.anexar} onPress={abrirRespostas} accessibilityLabel="Respostas rápidas">
+            <Ionicons name="flash-outline" size={22} color={colors.navy} />
+          </Pressable>
           <TextInput
             ref={campoRef}
             style={styles.campo}
-            placeholder="Escreva a resposta"
+            placeholder="Escreva ou digite / para respostas"
             placeholderTextColor={colors.textMuted}
             value={texto}
-            onChangeText={setTexto}
+            onChangeText={mudarTexto}
+            onSelectionChange={(e) => setCursor(e.nativeEvent.selection.end)}
             onKeyPress={aoTeclar}
             multiline
             maxLength={4000}
@@ -985,6 +1090,18 @@ function Conversa({
           destinatario={nomeConversa(conversa)}
           aoFechar={() => setArquivo(null)}
           aoEnviar={(legenda) => enviarArquivo({ ...arquivo, texto: legenda })}
+        />
+      )}
+
+      {gerenciando && (
+        <GerenciarRespostas
+          respostas={respostas}
+          ehGestor={profile?.role === 'gestor'}
+          aoFechar={() => {
+            setGerenciando(false);
+            campoRef.current?.focus();
+          }}
+          aoMudar={aoMudarRespostas}
         />
       )}
 
@@ -1441,15 +1558,6 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   itemAberto: { backgroundColor: '#E8EEF6' },
-  avatar: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: colors.navyLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarTexto: { color: colors.white, fontWeight: '700', fontSize: 17 },
   itemInfo: { flex: 1, minWidth: 0 },
   itemNome: { flex: 1, fontSize: 15, fontWeight: '700', color: colors.textPrimary },
   itemHora: { fontSize: 11, color: colors.textSecondary },

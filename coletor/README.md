@@ -825,6 +825,47 @@ Citada que ainda não saiu pelo WhatsApp (sem `wa_id`) sai sem citar. Citada
 anterior ao chat aparece com a prévia que o próprio WhatsApp manda, sem o toque
 que leva até ela.
 
+### Respostas rápidas com "/" (05/12/2026)
+
+No campo da conversa, digitar `/` abre uma lista logo acima do campo, que filtra
+a cada letra (`/ob` → "Obrigado, foi um prazer te atender."). Enter, Tab ou um
+toque põe o texto no campo **sem enviar**; setas escolhem e Esc fecha (no PC). O
+botão ⚡ ao lado do clipe abre a mesma lista (útil no celular). Mandar só `/ob`
+pelo botão de enviar não manda o atalho: troca pelo texto, para conferir.
+
+- **Da loja:** o gestor cadastra (ligando "Para toda a loja"); todos usam.
+- **Pessoais:** cada um cadastra as suas (ex.: `/wanessa`); só a pessoa vê.
+- `{cliente}` vira o primeiro nome do cliente e `{vendedor}` o de quem atende.
+- Cadastro: "Gerenciar respostas rápidas", no pé da lista do `/`.
+
+Instalar: rodar `supabase/migracao_chat_respostas_rapidas.sql` e publicar o app
+(OTA). Sem n8n. Já cria a `/ob` da loja.
+
+### Fotos dos clientes (05/12/2026)
+
+A foto do WhatsApp aparece na lista e no cabeçalho da conversa, "como o Gmail":
+o app pede na hora, só das conversas que estão na tela, e guarda no aparelho
+por 24 h (o link do WhatsApp vence em poucos dias; se não abrir, pede outro).
+Nada vai para o banco; o logout apaga. Sem foto ou foto escondida: a inicial.
+
+Quem consulta a Evolution é a função `supabase/functions/chat-foto` do
+Supabase, para a chave não ficar no app. Ela usa o login de quem pediu (a RLS
+vale) e faz no máximo 3 consultas ao WhatsApp ao mesmo tempo.
+
+Instalar (uma vez):
+1. Supabase > Edge Functions > Deploy a new function > Via Editor. Nome
+   `chat-foto`, colar `supabase/functions/chat-foto/index.ts`, deixar
+   "Verify JWT" ligado e publicar.
+2. Edge Functions > Secrets: `EVOLUTION_URL` =
+   `https://automacao-evolution-api.xwew8a.easypanel.host` e `EVOLUTION_KEY` =
+   o token da instância "Farmacia Principal" (Evolution Manager > instância >
+   API Key). Se a instância for recriada, o token muda: atualizar aqui.
+3. Publicar o app (OTA).
+
+Sem a função (ou com a Evolution fora), fica a inicial e o app tenta de novo
+a cada 10 min. Testar: abrir o chat no PC, F12 > Network, filtrar `chat-foto`;
+a resposta traz `{"fotos": {"id": "https://pps.whatsapp.net/..." ou null}}`.
+
 ### Se algo não funcionar
 
 - Não chega: workflow "Receber" ativo? `chat_config.instancia` idêntica ao nome
