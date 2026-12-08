@@ -1,0 +1,383 @@
+{
+  "name": "Chat WhatsApp - Editar e apagar (Supabase -> Evolution)",
+  "nodes": [
+    {
+      "id": "nota",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -340,
+        -40
+      ],
+      "parameters": {
+        "width": 760,
+        "height": 300,
+        "content": "## Chat WhatsApp - editar e apagar\n\nEdita ou apaga para todos uma mensagem que a loja enviou (até 10 min, regra no banco). Pré-requisito: `supabase/migracao_chat_editar_apagar.sql`.\n\n**Credenciais:** \"Postgres account\", \"Chat Webhook Secret\" (Aviso do banco, a MESMA do Enviar) e \"Evolution API\".\n\n- O banco avisa pelo webhook `chat-whatsapp-acoes`; o agendamento de 1 min é a rede se o aviso se perder.\n- Se o WhatsApp recusar, o banco devolve o balão ao que era e mostra o motivo no app.\n- Execuções com sucesso não ficam no histórico (LGPD)."
+      }
+    },
+    {
+      "id": "webhook",
+      "name": "Aviso do banco",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        400
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "chat-whatsapp-acoes",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "3371b5b5-03db-404d-ac8b-d09467fc5550",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "8FQHUB8O0YK05Nef",
+          "name": "Chat Webhook Secret"
+        }
+      }
+    },
+    {
+      "id": "agenda",
+      "name": "A cada 1 minuto",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -320,
+        600
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "reivindicar",
+      "name": "Reivindicar pedidos",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        0,
+        500
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select chat_reivindicar_acoes() as r;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "9t6rgLcdLo6XJ7Tw",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "sep_editar",
+      "name": "Separar edições",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        400
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const r = $('Reivindicar pedidos').first().json.r ?? {};\nreturn (r.itens ?? []).filter((i) => i.acao === 'editar').map((i) => ({ json: { ...i, instancia: r.instancia } }));"
+      }
+    },
+    {
+      "id": "editar",
+      "name": "Editar (Evolution)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        400
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://automacao-evolution-api.xwew8a.easypanel.host/chat/updateMessage/{{ encodeURIComponent($json.instancia) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "evolutionApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ number: $json.numero, key: { remoteJid: $json.numero, fromMe: true, id: $json.wa_id }, text: $json.texto }) }}",
+        "options": {
+          "timeout": 30000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 300
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "evolutionApi": {
+          "name": "Evolution API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "int_editar",
+      "name": "Interpretar edições",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        400
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Uma resposta da Evolution por pedido, na mesma ordem.\nconst pedidos = $('Separar edições').all();\nconst respostas = $input.all();\nconst itens = pedidos.map((p, i) => {\n  const r = respostas[i]?.json ?? {};\n  const http = Number(r.statusCode ?? 0);\n  if (http >= 200 && http < 300) return { id: p.json.id, ok: true };\n  const corpo = r.body ?? {};\n  const detalhe = JSON.stringify(corpo?.response?.message ?? corpo?.message ?? corpo?.error ?? '');\n  let erro = 'Sem confirmação da Evolution. Confira no celular da loja.';\n  if (/too old|antiga|15 min/i.test(detalhe)) erro = 'O WhatsApp não deixa mais editar essa mensagem.';\n  else if (/not found|não encontrad/i.test(detalhe)) erro = 'A Evolution não achou a mensagem.';\n  else if (http === 401 || http === 403) erro = 'Evolution recusou a chave de acesso.';\n  else if (http === 404) erro = 'Instância da Evolution não encontrada ou desconectada.';\n  else if (http >= 400) erro = 'Evolution recusou (HTTP ' + http + '): ' + detalhe.slice(0, 150);\n  return { id: p.json.id, ok: false, erro };\n});\nreturn [{ json: { total: itens.length, b64: Buffer.from(JSON.stringify(itens), 'utf8').toString('base64') } }];"
+      }
+    },
+    {
+      "id": "conf_editar",
+      "name": "Confirmar edições",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        960,
+        400
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select chat_confirmar_acoes(convert_from(decode('{{ $json.b64 }}', 'base64'), 'UTF8')::jsonb) as n;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "9t6rgLcdLo6XJ7Tw",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "id": "sep_apagar",
+      "name": "Separar apagar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        600
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "const r = $('Reivindicar pedidos').first().json.r ?? {};\nreturn (r.itens ?? []).filter((i) => i.acao === 'apagar').map((i) => ({ json: { ...i, instancia: r.instancia } }));"
+      }
+    },
+    {
+      "id": "apagar",
+      "name": "Apagar para todos (Evolution)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        600
+      ],
+      "parameters": {
+        "method": "DELETE",
+        "url": "=https://automacao-evolution-api.xwew8a.easypanel.host/chat/deleteMessageForEveryone/{{ encodeURIComponent($json.instancia) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "evolutionApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ id: $json.wa_id, remoteJid: $json.numero, fromMe: true }) }}",
+        "options": {
+          "timeout": 30000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 300
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "evolutionApi": {
+          "name": "Evolution API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "int_apagar",
+      "name": "Interpretar apagar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        600
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Uma resposta da Evolution por pedido, na mesma ordem.\nconst pedidos = $('Separar apagar').all();\nconst respostas = $input.all();\nconst itens = pedidos.map((p, i) => {\n  const r = respostas[i]?.json ?? {};\n  const http = Number(r.statusCode ?? 0);\n  if (http >= 200 && http < 300) return { id: p.json.id, ok: true };\n  const corpo = r.body ?? {};\n  const detalhe = JSON.stringify(corpo?.response?.message ?? corpo?.message ?? corpo?.error ?? '');\n  let erro = 'Sem confirmação da Evolution. Confira no celular da loja.';\n  if (/too old|antiga|15 min/i.test(detalhe)) erro = 'O WhatsApp não deixa mais apagar essa mensagem.';\n  else if (/not found|não encontrad/i.test(detalhe)) erro = 'A Evolution não achou a mensagem.';\n  else if (http === 401 || http === 403) erro = 'Evolution recusou a chave de acesso.';\n  else if (http === 404) erro = 'Instância da Evolution não encontrada ou desconectada.';\n  else if (http >= 400) erro = 'Evolution recusou (HTTP ' + http + '): ' + detalhe.slice(0, 150);\n  return { id: p.json.id, ok: false, erro };\n});\nreturn [{ json: { total: itens.length, b64: Buffer.from(JSON.stringify(itens), 'utf8').toString('base64') } }];"
+      }
+    },
+    {
+      "id": "conf_apagar",
+      "name": "Confirmar apagar",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        960,
+        600
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select chat_confirmar_acoes(convert_from(decode('{{ $json.b64 }}', 'base64'), 'UTF8')::jsonb) as n;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "9t6rgLcdLo6XJ7Tw",
+          "name": "Postgres account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Aviso do banco": {
+      "main": [
+        [
+          {
+            "node": "Reivindicar pedidos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "A cada 1 minuto": {
+      "main": [
+        [
+          {
+            "node": "Reivindicar pedidos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reivindicar pedidos": {
+      "main": [
+        [
+          {
+            "node": "Separar edições",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Separar apagar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar edições": {
+      "main": [
+        [
+          {
+            "node": "Editar (Evolution)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Editar (Evolution)": {
+      "main": [
+        [
+          {
+            "node": "Interpretar edições",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Interpretar edições": {
+      "main": [
+        [
+          {
+            "node": "Confirmar edições",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar apagar": {
+      "main": [
+        [
+          {
+            "node": "Apagar para todos (Evolution)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apagar para todos (Evolution)": {
+      "main": [
+        [
+          {
+            "node": "Interpretar apagar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Interpretar apagar": {
+      "main": [
+        [
+          {
+            "node": "Confirmar apagar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all"
+  },
+  "pinData": {}
+}

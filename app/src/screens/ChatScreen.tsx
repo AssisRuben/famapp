@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Animated,
   BackHandler,
   Easing,
@@ -46,7 +47,15 @@ import { suportaGravar } from '../lib/audioChat';
 import { ArquivoEscolhido, escolherFoto, escolherPdf, preCarregarUrls, suportaDocumento } from '../lib/midiaChat';
 import { nomeCurto } from '../lib/format';
 import { comandoNoCursor, filtrarRespostas, inserirResposta, preencherResposta, primeiroNome } from '../lib/respostasRapidas';
-import { ClienteBusca, ConversaChat, MensagemChat, MudancaChat, RespostaRapida, StatusChat } from '../types/domain';
+import {
+  ClienteBusca,
+  ConversaChat,
+  MensagemChat,
+  MudancaChat,
+  PRAZO_MEXER_CHAT_MS,
+  RespostaRapida,
+  StatusChat,
+} from '../types/domain';
 
 // A partir daqui (PC do balcão) lista e conversa ficam lado a lado.
 const LARGURA_DUAS_COLUNAS = 800;
@@ -125,7 +134,8 @@ const ROTULO_CITADA: Record<MensagemChat['tipo'], string> = {
 };
 const COR_CITADA = { recebida: '#7C3AED', enviada: '#15803D' } as const;
 
-function textoCitada(tipo: MensagemChat['tipo'] | null, texto: string | null): string {
+function textoCitada(tipo: MensagemChat['tipo'] | null, texto: string | null, apagada = false): string {
+  if (apagada) return '🚫 Mensagem apagada';
   if (!tipo || tipo === 'texto') return texto || 'Mensagem';
   return texto ? `${ROTULO_CITADA[tipo]}: ${texto}` : ROTULO_CITADA[tipo];
 }
@@ -134,6 +144,19 @@ function autorCitada(direcao: MensagemChat['direcao'] | null, autor: string | nu
   if (direcao === 'recebida') return nomeCliente;
   if (!autor) return 'Farmácia';
   return autor === 'Celular da loja' ? autor : nomeCurto(autor);
+}
+
+// Editar/apagar: mesma regra do banco (chat_mensagem_mexivel), que é quem
+// decide de verdade — aqui só esconde a opção que ele recusaria.
+function podeMexer(m: MensagemChat): boolean {
+  return (
+    m.direcao === 'enviada' &&
+    !ehEnvioLocal(m.id) &&
+    m.apagadaEm == null &&
+    m.acaoStatus !== 'pendente' &&
+    m.acaoStatus !== 'enviando' &&
+    Date.now() - Date.parse(m.criadoEm) < PRAZO_MEXER_CHAT_MS
+  );
 }
 
 const mensagemErro = (erro: unknown) => (erro instanceof Error ? erro.message : 'Tente novamente.');
@@ -556,6 +579,10 @@ function Conversa({
   const [arquivo, setArquivo] = useState<ArquivoEscolhido | null>(null);
   // mensagem que está sendo respondida (citada no próximo envio)
   const [respondendo, setRespondendo] = useState<MensagemChat | null>(null);
+  // mensagem sendo editada: o texto dela vai para o campo
+  const [editando, setEditando] = useState<MensagemChat | null>(null);
+  // o que estava escrito antes de começar a editar (volta ao terminar)
+  const rascunho = useRef('');
   // balão em destaque por um instante, depois de tocar numa citação
   const [destaque, setDestaque] = useState<string | null>(null);
   const campoRef = useRef<TextInput>(null);
@@ -734,10 +761,54 @@ function Conversa({
       escolherResposta(exata);
       return;
     }
+    if (editando) {
+      const alvo = editando;
+      terminarEdicao();
+      if (limpo !== alvo.texto) {
+        executar('Não foi possível editar', () => repository.editarMensagemChat(alvo.id, limpo));
+      }
+      return;
+    }
     mudarTexto('');
     enviarTexto(conversa.id, limpo, respondendo);
     setRespondendo(null);
   };
+
+  // ---------- editar e apagar (até 10 min) ----------
+  const terminarEdicao = () => {
+    setEditando(null);
+    mudarTexto(rascunho.current);
+    rascunho.current = '';
+  };
+
+  const editar = usarEstavel((m: MensagemChat) => {
+    if (!podeMexer(m)) {
+      alertar('Não dá mais para editar', 'Só nos primeiros 10 minutos depois do envio.');
+      return;
+    }
+    if (!editando) rascunho.current = texto;
+    setRespondendo(null);
+    setAnexando(false);
+    setEditando(m);
+    mudarTexto(m.texto ?? '');
+    campoRef.current?.focus();
+  });
+
+  const apagar = usarEstavel((m: MensagemChat) => {
+    if (!podeMexer(m)) {
+      alertar('Não dá mais para apagar', 'Só nos primeiros 10 minutos depois do envio.');
+      return;
+    }
+    confirmar(
+      'Apagar para todos?',
+      'A mensagem some da conversa do cliente; no WhatsApp dele fica "Esta mensagem foi apagada".',
+      () => {
+        if (editando?.id === m.id) terminarEdicao();
+        executar('Não foi possível apagar', () => repository.apagarMensagemChat(m.id));
+      },
+      { textoConfirmar: 'Apagar', destrutivo: true }
+    );
+  });
 
   const enviarArquivo = (input: Parameters<typeof enviarMidia>[1]) => {
     enviarMidia(conversa.id, input, respondendo);
@@ -828,9 +899,10 @@ function Conversa({
   const aoTeclar = (e: any) => {
     if (Platform.OS !== 'web' || e.nativeEvent.isComposing) return; // acento/ideograma em composição
     const tecla = e.nativeEvent.key;
-    if (tecla === 'Escape' && (listaAberta || respondendo)) {
+    if (tecla === 'Escape' && (listaAberta || respondendo || editando)) {
       e.preventDefault();
       if (listaAberta) setOcultoPara(texto);
+      else if (editando) terminarEdicao();
       else setRespondendo(null);
       return;
     }
@@ -990,6 +1062,8 @@ function Conversa({
                   aoDescartar={descartar}
                   aoResponder={conversa.podeResponder ? responder : undefined}
                   aoAbrirCitada={abrirCitada}
+                  aoEditar={conversa.podeResponder ? editar : undefined}
+                  aoApagar={apagar}
                 />
               </View>
             );
@@ -1033,6 +1107,21 @@ function Conversa({
         </View>
       )}
 
+      {conversa.podeResponder && editando && (
+        <View style={styles.respondendo}>
+          <Ionicons name="pencil" size={18} color={colors.navy} />
+          <View style={styles.flex}>
+            <Text style={styles.editandoTitulo}>Editando mensagem</Text>
+            <Text style={styles.citacaoTexto} numberOfLines={1}>
+              {editando.texto}
+            </Text>
+          </View>
+          <Pressable onPress={terminarEdicao} hitSlop={10} accessibilityLabel="Cancelar edição">
+            <Ionicons name="close" size={22} color={colors.textSecondary} />
+          </Pressable>
+        </View>
+      )}
+
       {conversa.podeResponder && gravando ? (
         <GravadorAudio
           ativa={ativa}
@@ -1040,14 +1129,16 @@ function Conversa({
           aoEnviar={enviarArquivo}
         />
       ) : conversa.podeResponder ? (
-        <View style={[styles.escrever, respondendo && styles.semBordaTopo]}>
-          <Pressable
-            style={styles.anexar}
-            onPress={() => setAnexando((a) => !a)}
-            accessibilityLabel="Anexar foto ou PDF"
-          >
-            <Ionicons name={anexando ? 'close' : 'attach'} size={24} color={colors.navy} />
-          </Pressable>
+        <View style={[styles.escrever, (respondendo || editando) && styles.semBordaTopo]}>
+          {!editando && (
+            <Pressable
+              style={styles.anexar}
+              onPress={() => setAnexando((a) => !a)}
+              accessibilityLabel="Anexar foto ou PDF"
+            >
+              <Ionicons name={anexando ? 'close' : 'attach'} size={24} color={colors.navy} />
+            </Pressable>
+          )}
           <Pressable style={styles.anexar} onPress={abrirRespostas} accessibilityLabel="Respostas rápidas">
             <Ionicons name="flash-outline" size={22} color={colors.navy} />
           </Pressable>
@@ -1063,7 +1154,7 @@ function Conversa({
             multiline
             maxLength={4000}
           />
-          {!texto.trim() && suportaGravar() ? (
+          {!editando && !texto.trim() && suportaGravar() ? (
             <Pressable style={styles.enviar} onPress={() => setGravando(true)} accessibilityLabel="Gravar áudio">
               <Ionicons name="mic" size={22} color={colors.white} />
             </Pressable>
@@ -1072,9 +1163,9 @@ function Conversa({
               style={[styles.enviar, !texto.trim() && styles.desabilitado]}
               onPress={enviar}
               disabled={!texto.trim()}
-              accessibilityLabel="Enviar mensagem"
+              accessibilityLabel={editando ? 'Salvar edição' : 'Enviar mensagem'}
             >
-              <Ionicons name="send" size={20} color={colors.white} />
+              <Ionicons name={editando ? 'checkmark' : 'send'} size={20} color={colors.white} />
             </Pressable>
           )}
         </View>
@@ -1234,7 +1325,14 @@ interface BalaoProps {
   // ausente = prazo de resposta encerrado
   aoResponder?: (m: MensagemChat) => void;
   aoAbrirCitada: (m: MensagemChat) => void;
+  // ausente = prazo de resposta encerrado (o campo de texto some)
+  aoEditar?: (m: MensagemChat) => void;
+  aoApagar: (m: MensagemChat) => void;
 }
+
+// Só no celular: o toque longo abre o menu (no navegador o balão comum
+// deixa selecionar o texto).
+const BalaoPressionavel = Animated.createAnimatedComponent(Pressable);
 
 const Balao = React.memo(function Balao({
   mensagem: m,
@@ -1246,16 +1344,34 @@ const Balao = React.memo(function Balao({
   aoDescartar,
   aoResponder,
   aoAbrirCitada,
+  aoEditar,
+  aoApagar,
 }: BalaoProps) {
   const enviada = m.direcao === 'enviada';
-  const falhou = m.status === 'falhou';
+  const apagada = m.apagadaEm != null;
+  const falhou = m.status === 'falhou' && !apagada;
   // envio local ainda não tem id no banco: não dá pra citar
-  const responder = aoResponder && !ehEnvioLocal(m.id) ? () => aoResponder(m) : null;
+  const responder = aoResponder && !ehEnvioLocal(m.id) && !apagada ? () => aoResponder(m) : null;
   const arrasto = usarArrastoResponder(responder);
   const [mouseSobre, setMouseSobre] = useState(false);
-  const temCitada = m.respostaId != null || m.respostaTexto != null || m.respostaDirecao != null;
+  const temCitada = !apagada && (m.respostaId != null || m.respostaTexto != null || m.respostaDirecao != null);
+  // calculado a cada desenho (o mouse entrando já redesenha)
+  const mexivel = podeMexer(m);
+  const editar = mexivel && m.tipo === 'texto' && aoEditar ? () => aoEditar(m) : null;
+  const apagar = mexivel ? () => aoApagar(m) : null;
+  const aCaminho = m.acaoStatus === 'pendente' || m.acaoStatus === 'enviando';
+  const abrirMenu = () => {
+    if (!podeMexer(m)) return;
+    Alert.alert('Mensagem', 'Até 10 minutos depois do envio.', [
+      ...(m.tipo === 'texto' && aoEditar ? [{ text: 'Editar', onPress: () => aoEditar(m) }] : []),
+      { text: 'Apagar', style: 'destructive' as const, onPress: () => aoApagar(m) },
+      { text: 'Cancelar', style: 'cancel' as const },
+    ]);
+  };
+  const toqueLongo = Platform.OS !== 'web' && apagar != null;
+  const Caixa: React.ElementType = toqueLongo ? BalaoPressionavel : Animated.View;
   const hover =
-    Platform.OS === 'web' && responder
+    Platform.OS === 'web' && (responder || apagar)
       ? {
           // move também: balão que nasce embaixo do mouse não recebe "enter"
           onPointerEnter: () => setMouseSobre(true),
@@ -1265,7 +1381,8 @@ const Balao = React.memo(function Balao({
       : {};
   return (
     <View {...arrasto.handlers} {...hover}>
-      <Animated.View
+      <Caixa
+        {...(toqueLongo ? { onLongPress: abrirMenu, delayLongPress: 350 } : {})}
         style={[
           styles.balao,
           enviada ? styles.balaoEnviado : styles.balaoRecebido,
@@ -1279,40 +1396,80 @@ const Balao = React.memo(function Balao({
             <Ionicons name="arrow-undo" size={18} color={colors.navy} />
           </Animated.View>
         )}
-        {responder && mouseSobre && (
-          <Pressable
-            style={[styles.responderMouse, enviada ? styles.responderMouseEnviada : styles.responderMouseRecebida]}
-            onPress={responder}
-            accessibilityLabel="Responder"
-          >
-            <Ionicons name="arrow-undo" size={16} color={colors.navy} />
-          </Pressable>
+        {mouseSobre && (responder || editar || apagar) && (
+          // do lado de fora do balão; a resposta fica mais perto dele
+          <View style={[styles.acoesMouse, enviada ? styles.acoesMouseEnviada : styles.acoesMouseRecebida]}>
+            {apagar && (
+              <Pressable style={styles.botaoMouse} onPress={apagar} accessibilityLabel="Apagar para todos">
+                <Ionicons name="trash-outline" size={15} color={colors.red} />
+              </Pressable>
+            )}
+            {editar && (
+              <Pressable style={styles.botaoMouse} onPress={editar} accessibilityLabel="Editar">
+                <Ionicons name="pencil" size={15} color={colors.navy} />
+              </Pressable>
+            )}
+            {responder && (
+              <Pressable style={styles.botaoMouse} onPress={responder} accessibilityLabel="Responder">
+                <Ionicons name="arrow-undo" size={16} color={colors.navy} />
+              </Pressable>
+            )}
+          </View>
         )}
         {enviada && m.nomeAutor && <Text style={styles.balaoAutor}>{nomeCurto(m.nomeAutor)}</Text>}
         {temCitada && (
           <Citacao
             direcao={m.respostaDirecao}
             autor={autorCitada(m.respostaDirecao, m.respostaAutor, nomeCliente)}
-            texto={textoCitada(m.respostaTipo, m.respostaTexto)}
+            texto={textoCitada(m.respostaTipo, m.respostaTexto, m.respostaApagada)}
             aoTocar={m.respostaId ? () => aoAbrirCitada(m) : undefined}
           />
         )}
-        {m.tipo !== 'texto' &&
-          (ROTULO_SEM_ARQUIVO[m.tipo] ? (
-            <Text style={styles.balaoMidia}>{ROTULO_SEM_ARQUIVO[m.tipo]} · veja no celular da loja</Text>
-          ) : (
-            <MidiaBalao mensagem={m} aoBaixarDeNovo={() => aoBaixarDeNovo(m)} />
-          ))}
-        {/* documento sem legenda chega com o nome do arquivo no texto */}
-        {!!m.texto && !(m.tipo === 'documento' && m.midiaStatus === 'pronta' && (!m.midiaNome || m.texto === m.midiaNome)) && (
-          <Text style={styles.balaoTexto} selectable>
-            {m.texto}
-          </Text>
+        {apagada ? (
+          <>
+            <View style={styles.linha}>
+              <Ionicons name="ban-outline" size={14} color={colors.textMuted} />
+              <Text style={styles.balaoApagada}>Mensagem apagada</Text>
+            </View>
+            {/* só o gestor recebe o original */}
+            {!!m.textoOriginal && (
+              <Text style={styles.balaoOriginal} selectable>
+                Original: {m.textoOriginal}
+              </Text>
+            )}
+          </>
+        ) : (
+          <>
+            {m.tipo !== 'texto' &&
+              (ROTULO_SEM_ARQUIVO[m.tipo] ? (
+                <Text style={styles.balaoMidia}>{ROTULO_SEM_ARQUIVO[m.tipo]} · veja no celular da loja</Text>
+              ) : (
+                <MidiaBalao mensagem={m} aoBaixarDeNovo={() => aoBaixarDeNovo(m)} />
+              ))}
+            {/* documento sem legenda chega com o nome do arquivo no texto */}
+            {!!m.texto && !(m.tipo === 'documento' && m.midiaStatus === 'pronta' && (!m.midiaNome || m.texto === m.midiaNome)) && (
+              // no celular, o toque longo é do menu enquanto der para editar/apagar
+              <Text style={styles.balaoTexto} selectable={!toqueLongo}>
+                {m.texto}
+              </Text>
+            )}
+          </>
         )}
         <View style={styles.balaoRodape}>
+          {aCaminho && <Text style={styles.balaoHora}>atualizando no WhatsApp…</Text>}
+          {m.editadaEm != null && !apagada && (
+            <Pressable
+              disabled={!m.textoOriginal}
+              onPress={() => alertar('Texto antes da edição', m.textoOriginal ?? '')}
+              hitSlop={6}
+            >
+              <Text style={[styles.balaoHora, !!m.textoOriginal && styles.balaoEditadaGestor]}>Editada</Text>
+            </Pressable>
+          )}
           <Text style={styles.balaoHora}>{hora(m.criadoEm)}</Text>
-          {enviada && <IconeStatus status={m.status} />}
+          {enviada && !apagada && <IconeStatus status={m.status} />}
         </View>
+        {m.acaoStatus === 'falhou' && !!m.acaoErro && <Text style={styles.balaoErro}>{m.acaoErro}</Text>}
         {falhou && (
           <>
             <Text style={styles.balaoErro}>{m.erro ?? 'Falha ao enviar.'}</Text>
@@ -1330,7 +1487,7 @@ const Balao = React.memo(function Balao({
             </View>
           </>
         )}
-      </Animated.View>
+      </Caixa>
     </View>
   );
 });
@@ -1639,9 +1796,10 @@ const styles = StyleSheet.create({
     bottom: 0,
     justifyContent: 'center',
   },
-  responderMouse: {
-    position: 'absolute',
-    top: 4,
+  acoesMouse: { position: 'absolute', top: 4, flexDirection: 'row', gap: 4 },
+  acoesMouseRecebida: { left: '100%', paddingLeft: 6 },
+  acoesMouseEnviada: { right: '100%', paddingRight: 6 },
+  botaoMouse: {
     width: 28,
     height: 28,
     borderRadius: 14,
@@ -1651,8 +1809,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  responderMouseRecebida: { right: -34 },
-  responderMouseEnviada: { left: -34 },
   semBordaTopo: { borderTopWidth: 0 },
   respondendo: {
     flexDirection: 'row',
@@ -1670,6 +1826,10 @@ const styles = StyleSheet.create({
   balaoRodape: { flexDirection: 'row', alignSelf: 'flex-end', alignItems: 'center', gap: 4, marginTop: 2 },
   balaoHora: { fontSize: 10, color: colors.textSecondary },
   balaoErro: { fontSize: 12, color: '#991B1B', marginTop: 4 },
+  balaoApagada: { fontSize: 14, fontStyle: 'italic', color: colors.textSecondary },
+  balaoOriginal: { fontSize: 12, fontStyle: 'italic', color: colors.textMuted, marginTop: 4 },
+  balaoEditadaGestor: { textDecorationLine: 'underline' },
+  editandoTitulo: { fontSize: 12, fontWeight: '700', color: colors.navy },
   reenviar: { color: colors.navy, fontWeight: '700', fontSize: 13, marginTop: 4 },
   anexos: {
     flexDirection: 'row',

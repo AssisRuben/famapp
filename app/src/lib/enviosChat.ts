@@ -106,8 +106,17 @@ export function camposResposta(citada: MensagemChat | null | undefined) {
     respostaTipo: citada?.tipo ?? null,
     respostaTexto: citada?.texto ?? null,
     respostaAutor: citada?.direcao === 'enviada' ? citada.nomeAutor : null,
+    respostaApagada: false,
   };
 }
+
+export const SEM_EDICAO = {
+  editadaEm: null,
+  apagadaEm: null,
+  acaoStatus: null,
+  acaoErro: null,
+  textoOriginal: null,
+} as const;
 
 function balaoLocal(
   id: string,
@@ -129,6 +138,7 @@ function balaoLocal(
     midiaStatus: null,
     midiaNome: null,
     ...camposResposta(citada),
+    ...SEM_EDICAO,
   };
 }
 

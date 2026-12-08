@@ -2433,6 +2433,13 @@ class SupabaseRepository implements DataRepository {
       respostaTipo: r.resposta_tipo ?? null,
       respostaTexto: r.resposta_texto ?? null,
       respostaAutor: r.resposta_autor ?? null,
+      // ?? : antes da migracao_chat_editar_apagar.sql a view não tem isto
+      respostaApagada: r.resposta_apagada ?? false,
+      editadaEm: r.editada_em ?? null,
+      apagadaEm: r.apagada_em ?? null,
+      acaoStatus: r.acao_status ?? null,
+      acaoErro: r.acao_erro ?? null,
+      textoOriginal: r.texto_original ?? null,
     };
   }
 
@@ -2504,6 +2511,14 @@ class SupabaseRepository implements DataRepository {
 
   async reenviarMensagemChat(mensagemId: string): Promise<void> {
     await this.rpcChat('chat_reenviar', { p_mensagem: Number(mensagemId) });
+  }
+
+  async editarMensagemChat(mensagemId: string, texto: string): Promise<void> {
+    await this.rpcChat('chat_editar_mensagem', { p_mensagem: Number(mensagemId), p_texto: texto });
+  }
+
+  async apagarMensagemChat(mensagemId: string): Promise<void> {
+    await this.rpcChat('chat_apagar_mensagem', { p_mensagem: Number(mensagemId) });
   }
 
   async marcarLidaChat(conversaId: string, registrarAcesso: boolean): Promise<void> {

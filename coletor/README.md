@@ -866,6 +866,38 @@ Sem a função (ou com a Evolution fora), fica a inicial e o app tenta de novo
 a cada 10 min. Testar: abrir o chat no PC, F12 > Network, filtrar `chat-foto`;
 a resposta traz `{"fotos": {"id": "https://pps.whatsapp.net/..." ou null}}`.
 
+### Editar e apagar mensagem enviada (08/12/2026)
+
+Até **10 minutos** depois do envio, **qualquer pessoa** da equipe pode editar
+(só texto) ou apagar para todos (texto, foto, áudio, PDF) uma mensagem que a
+loja enviou. No PC: passar o mouse no balão → lápis ou lixeira. No celular:
+segurar o balão → Editar / Apagar. Ao editar, o texto vai para o campo
+("Editando mensagem"; X ou Esc cancela e devolve o que estava escrito).
+
+- O balão muda na hora; "atualizando no WhatsApp…" até a Evolution confirmar.
+  Se o WhatsApp recusar, o balão **volta** ao que era e mostra o motivo.
+- Editada: "Editada" no rodapé. Apagada: "Mensagem apagada" (o cliente vê
+  "Esta mensagem foi apagada").
+- O texto anterior fica em `chat_acoes`, que só o **gestor** lê: para ele, o
+  balão apagado mostra "Original: ..." e tocar em "Editada" mostra o texto de
+  antes.
+- Mensagem que ainda não saiu muda só no banco (não vira "Editada").
+
+Instalar, nesta ordem:
+1. Rodar `supabase/migracao_chat_editar_apagar.sql`. Depois conferir
+   `select n8n_url_acoes from chat_segredos;`: deve ser a URL do Enviar
+   terminando em `/chat-whatsapp-acoes`.
+2. n8n: criar um workflow **novo e vazio** e importar
+   `coletor/chat_whatsapp_editar_apagar.n8n.json`. Conferir as credenciais de
+   cada nó: **Aviso do banco** = "Chat Webhook Secret" (a mesma do Enviar),
+   **Postgres** = "Postgres account", **Evolution** = "Evolution API". Ativar.
+   Teste rápido: um POST sem o segredo na URL do webhook deve dar 403.
+3. Publicar o app (site + OTA). Sem APK novo.
+
+O "Receber" não muda: ele já ignora o eco da edição e do apagamento.
+Diagnóstico: `select * from chat_acoes order by id desc limit 20;` (status
+`falhou` traz o erro da Evolution).
+
 ### Se algo não funcionar
 
 - Não chega: workflow "Receber" ativo? `chat_config.instancia` idêntica ao nome

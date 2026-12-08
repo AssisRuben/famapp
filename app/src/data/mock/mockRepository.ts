@@ -46,6 +46,7 @@ import {
   ConversaChat,
   EnviarMidiaChatInput,
   MensagemChat,
+  PRAZO_MEXER_CHAT_MS,
   MudancaChat,
   PerformanceChat,
   RespostaRapida,
@@ -121,6 +122,7 @@ const PENDENCIAS_KEY = '@farmapp/pendencias';
 const SEM_MIDIA_CHAT = {
   midiaPath: null, midiaSegundos: null, midiaStatus: null, midiaNome: null,
   respostaId: null, respostaDirecao: null, respostaTipo: null, respostaTexto: null, respostaAutor: null,
+  respostaApagada: false, editadaEm: null, apagadaEm: null, acaoStatus: null, acaoErro: null, textoOriginal: null,
 } as const;
 // Campos da citada, a partir da mensagem respondida (mock).
 function citadaMock(lista: MensagemChat[], respostaId?: string | null) {
@@ -1976,9 +1978,9 @@ class MockRepository implements DataRepository {
       ...(this.chatMensagens[conversaId] ?? []),
       {
         id: `m${Date.now()}`, direcao: 'enviada', tipo, texto: input.texto || null, status: 'enviada', erro: null,
-        nomeAutor: 'Você', criadoEm: agora, midiaPath: path, midiaSegundos: input.segundos ?? null,
-        midiaStatus: 'pronta', midiaNome: input.nome ?? null,
-        respostaId: null, respostaDirecao: null, respostaTipo: null, respostaTexto: null, respostaAutor: null,
+        nomeAutor: 'Você', criadoEm: agora,
+        ...SEM_MIDIA_CHAT,
+        midiaPath: path, midiaSegundos: input.segundos ?? null, midiaStatus: 'pronta', midiaNome: input.nome ?? null,
         ...citadaMock(this.chatMensagens[conversaId] ?? [], input.respostaId),
       },
     ];
@@ -2087,6 +2089,30 @@ class MockRepository implements DataRepository {
   }
 
   async reenviarMensagemChat(_mensagemId: string): Promise<void> {}
+
+  // Mock: muda na hora, sem a ida e volta do WhatsApp.
+  private mexerMensagemChat(mensagemId: string, mudanca: (m: MensagemChat) => MensagemChat): void {
+    for (const [conversaId, lista] of Object.entries(this.chatMensagens)) {
+      const m = lista.find((x) => x.id === mensagemId);
+      if (!m) continue;
+      if (Date.now() - new Date(m.criadoEm).getTime() > PRAZO_MEXER_CHAT_MS) throw new Error('Passou o prazo de 10 minutos.');
+      this.chatMensagens[conversaId] = lista.map((x) => (x.id === mensagemId ? mudanca(x) : x));
+      return;
+    }
+    throw new Error('Mensagem não encontrada.');
+  }
+
+  async editarMensagemChat(mensagemId: string, texto: string): Promise<void> {
+    this.mexerMensagemChat(mensagemId, (m) => ({
+      ...m, texto, editadaEm: new Date().toISOString(), textoOriginal: m.textoOriginal ?? m.texto,
+    }));
+  }
+
+  async apagarMensagemChat(mensagemId: string): Promise<void> {
+    this.mexerMensagemChat(mensagemId, (m) => ({
+      ...m, texto: null, midiaPath: null, apagadaEm: new Date().toISOString(), textoOriginal: m.textoOriginal ?? m.texto,
+    }));
+  }
 
   async marcarLidaChat(conversaId: string, _registrarAcesso: boolean): Promise<void> {
     this.alterarConversaChat(conversaId, { naoLidas: 0 });

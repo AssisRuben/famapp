@@ -351,6 +351,9 @@ export interface DataRepository {
   getUrlsMidiaChat(paths: string[]): Promise<Record<string, string>>;
   baixarMidiaDeNovoChat(mensagemId: string): Promise<void>;
   reenviarMensagemChat(mensagemId: string): Promise<void>;
+  // Até 10 min depois do envio; todos podem (supabase/migracao_chat_editar_apagar.sql).
+  editarMensagemChat(mensagemId: string, texto: string): Promise<void>;
+  apagarMensagemChat(mensagemId: string): Promise<void>;
   // registrarAcesso: true só quando a pessoa ABRE a conversa (LGPD)
   marcarLidaChat(conversaId: string, registrarAcesso: boolean): Promise<void>;
   assumirConversaChat(conversaId: string): Promise<void>;

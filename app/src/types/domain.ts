@@ -1173,7 +1173,21 @@ export interface MensagemChat {
   respostaTexto: string | null;
   // quem escreveu a citada, quando foi a loja ("Celular da loja" ou o vendedor)
   respostaAutor: string | null;
+  // citada que foi apagada (mostra "Mensagem apagada" na citação)
+  respostaApagada: boolean;
+  // Editar/apagar até 10 min (supabase/migracao_chat_editar_apagar.sql).
+  // editadaEm: só quando a edição chegou ao cliente ("Editada").
+  editadaEm: string | null;
+  apagadaEm: string | null;
+  // pedido ao WhatsApp: a caminho, ou recusado (acaoErro diz o motivo)
+  acaoStatus: 'pendente' | 'enviando' | 'falhou' | null;
+  acaoErro: string | null;
+  // texto antes de editar/apagar: só vem para o gestor
+  textoOriginal: string | null;
 }
+
+// Mesma regra do banco (chat_prazo_mexer): editar e apagar até 10 min.
+export const PRAZO_MEXER_CHAT_MS = 10 * 60 * 1000;
 
 export interface EnviarMidiaChatInput {
   uri: string;
