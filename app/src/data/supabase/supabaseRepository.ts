@@ -47,6 +47,7 @@ import {
   PedidoPendenteCompra,
   ConversaChat,
   AtendimentoChat,
+  CobrancaChat,
   PessoaEmAtendimento,
   EnviarMidiaChatInput,
   MensagemChat,
@@ -2330,6 +2331,18 @@ class SupabaseRepository implements DataRepository {
     const { data, error } = await supabase.rpc('chat_em_atendimento_lista');
     if (error) throw new Error(error.message);
     return ((data ?? []) as any[]).map((r) => ({ id: r.usuario, nome: r.nome, esperando: Number(r.esperando ?? 0) }));
+  }
+
+  async getCobrancaChat(conversaId: string): Promise<CobrancaChat | null> {
+    const { data, error } = await supabase.rpc('chat_cobranca_da_conversa', { p_conversa: Number(conversaId) });
+    // sem migracao_chat_cobranca.sql (ou falha de rede): só não mostra
+    if (error || !data) return null;
+    const r = data as any;
+    return { precoMsgId: String(r.preco_msg_id), avisoEm: r.aviso_em, envioEm: r.envio_em, texto: r.texto };
+  }
+
+  async cancelarCobrancaChat(conversaId: string, precoMsgId: string): Promise<void> {
+    await this.rpcChat('chat_cancelar_cobranca', { p_conversa: Number(conversaId), p_preco_msg: Number(precoMsgId) });
   }
 
   async transferirConversaChat(conversaId: string, paraId: string): Promise<void> {

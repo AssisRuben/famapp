@@ -40,6 +40,7 @@ import {
   PedidoPendenteCompra,
   ConversaChat,
   AtendimentoChat,
+  CobrancaChat,
   PessoaEmAtendimento,
   EnviarMidiaChatInput,
   MensagemChat,
@@ -363,6 +364,9 @@ export interface DataRepository {
   // Passa para uma pessoa escolhida (precisa estar em atendimento).
   transferirConversaChat(conversaId: string, paraId: string): Promise<void>;
   getEmAtendimentoChat(): Promise<PessoaEmAtendimento[]>;
+  // Preço sem resposta: o que vai sair sozinho e quando (null = nada).
+  getCobrancaChat(conversaId: string): Promise<CobrancaChat | null>;
+  cancelarCobrancaChat(conversaId: string, precoMsgId: string): Promise<void>;
   resolverConversaChat(conversaId: string): Promise<void>;
   // Clientes sem resposta além do limite (supabase/migracao_chat_alertas.sql).
   getAtrasadasChat(): Promise<ConversaChat[]>;

@@ -45,6 +45,7 @@ import {
   PedidoPendenteCompra,
   ConversaChat,
   AtendimentoChat,
+  CobrancaChat,
   PessoaEmAtendimento,
   EnviarMidiaChatInput,
   MensagemChat,
@@ -2046,6 +2047,12 @@ class MockRepository implements DataRepository {
   async getEmAtendimentoChat(): Promise<PessoaEmAtendimento[]> {
     return [{ id: 'mock-colega', nome: 'COLEGA DE TESTE', esperando: 1 }];
   }
+
+  async getCobrancaChat(_conversaId: string): Promise<CobrancaChat | null> {
+    return null;
+  }
+
+  async cancelarCobrancaChat(_conversaId: string, _precoMsgId: string): Promise<void> {}
 
   async transferirConversaChat(conversaId: string, paraId: string): Promise<void> {
     this.alterarConversaChat(conversaId, { responsavelId: paraId, nomeResponsavel: 'COLEGA DE TESTE' });

@@ -49,6 +49,7 @@ import { nomeCurto } from '../lib/format';
 import { comandoNoCursor, filtrarRespostas, inserirResposta, preencherResposta, primeiroNome } from '../lib/respostasRapidas';
 import {
   ClienteBusca,
+  CobrancaChat,
   ConversaChat,
   MensagemChat,
   MudancaChat,
@@ -606,6 +607,11 @@ function Conversa({
   const [executando, setExecutando] = useState(false);
   const [vinculando, setVinculando] = useState(false);
   const [transferindo, setTransferindo] = useState(false);
+  // preço sem resposta do cliente (texto no campo + "sai sozinha às…")
+  const [cobranca, setCobranca] = useState<CobrancaChat | null>(null);
+  const [agora, setAgora] = useState(() => Date.now());
+  // qual cobrança já pôs o texto no campo (só uma vez) e que texto
+  const preenchida = useRef<{ precoMsgId: string; texto: string } | null>(null);
   const [fichaAberta, setFichaAberta] = useState(false);
   const [gravando, setGravando] = useState(false);
   const [anexando, setAnexando] = useState(false);
@@ -656,6 +662,56 @@ function Conversa({
   useEffect(() => {
     if (ativa) recarregar();
   }, [recarregar, versao, ativa]);
+
+  // ---------- cobrança: preço sem resposta (migracao_chat_cobranca.sql) ----------
+  // Relê quando chega/sai mensagem e a cada 30 s; o relógio anda a cada 15 s.
+  useEffect(() => {
+    if (!ativa || !conversa.podeResponder) {
+      setCobranca(null);
+      return;
+    }
+    let vivo = true;
+    const ler = () =>
+      repository.getCobrancaChat(conversa.id).then((c) => {
+        if (vivo) setCobranca(c);
+      });
+    ler();
+    const intervalo = setInterval(ler, INTERVALO_RECARGA_MS);
+    const relogio = setInterval(() => setAgora(Date.now()), 15000);
+    return () => {
+      vivo = false;
+      clearInterval(intervalo);
+      clearInterval(relogio);
+    };
+  }, [conversa.id, conversa.ultimaMsgEm, conversa.podeResponder, ativa]);
+
+  const cobrancaVisivel =
+    cobranca != null && Date.parse(cobranca.avisoEm) <= agora ? cobranca : null;
+
+  // Na hora do aviso, o texto vai para o campo (se estiver vazio). Saiu
+  // sozinha, foi dispensada ou alguém escreveu ao cliente: tira o texto
+  // que pusemos, se ninguém mexeu nele.
+  useEffect(() => {
+    if (cobrancaVisivel) {
+      if (preenchida.current?.precoMsgId === cobrancaVisivel.precoMsgId) return;
+      if (texto.trim() === '' && !editando) {
+        mudarTexto(cobrancaVisivel.texto);
+        preenchida.current = { precoMsgId: cobrancaVisivel.precoMsgId, texto: cobrancaVisivel.texto };
+      }
+      return;
+    }
+    if (preenchida.current && cobranca == null) {
+      if (texto === preenchida.current.texto) mudarTexto('');
+      preenchida.current = null;
+    }
+  }, [cobrancaVisivel?.precoMsgId, cobranca == null]);
+
+  const naoEnviarCobranca = () => {
+    const alvo = cobrancaVisivel;
+    if (!alvo) return;
+    setCobranca(null);
+    executar('Não foi possível cancelar', () => repository.cancelarCobrancaChat(conversa.id, alvo.precoMsgId));
+  };
 
   // Tempo real: busca só as mensagens desta conversa que mudaram.
   const aoMudarMensagens = usarEstavel((mudancas: MudancaChat[]) => {
@@ -1126,6 +1182,21 @@ function Conversa({
           aoEscolher={escolherResposta}
           aoGerenciar={() => setGerenciando(true)}
         />
+      )}
+
+      {conversa.podeResponder && cobrancaVisivel && !editando && (
+        <View style={styles.respondendo}>
+          <Ionicons name="time-outline" size={18} color={colors.navy} />
+          <View style={styles.flex}>
+            <Text style={styles.editandoTitulo}>Cliente não respondeu o preço</Text>
+            <Text style={styles.citacaoTexto} numberOfLines={2}>
+              “{cobrancaVisivel.texto}” sai sozinha às {hora(cobrancaVisivel.envioEm)} se ninguém enviar.
+            </Text>
+          </View>
+          <Pressable onPress={naoEnviarCobranca} hitSlop={8} disabled={executando}>
+            <Text style={styles.reenviar}>Não enviar</Text>
+          </Pressable>
+        </View>
       )}
 
       {conversa.podeResponder && respondendo && (

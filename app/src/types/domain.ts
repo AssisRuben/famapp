@@ -1137,6 +1137,15 @@ export interface AtendimentoChat {
   inativoMin: number | null;
 }
 
+// Preço sem resposta do cliente (supabase/migracao_chat_cobranca.sql): a
+// partir de avisoEm o texto vai para o campo; em envioEm o servidor envia.
+export interface CobrancaChat {
+  precoMsgId: string;
+  avisoEm: string;
+  envioEm: string;
+  texto: string;
+}
+
 // Vendedor com "Estou em atendimento" ligado (lista do "Transferir para…").
 export interface PessoaEmAtendimento {
   id: string;
