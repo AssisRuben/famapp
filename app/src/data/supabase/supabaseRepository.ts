@@ -46,6 +46,8 @@ import {
   ParametrosCompra,
   PedidoPendenteCompra,
   ConversaChat,
+  AtendimentoChat,
+  PessoaEmAtendimento,
   EnviarMidiaChatInput,
   MensagemChat,
   MudancaChat,
@@ -2308,14 +2310,30 @@ class SupabaseRepository implements DataRepository {
     return (data ?? []).map((r) => this.mapearConversaChat(r));
   }
 
-  async getPlantaoChat(): Promise<boolean> {
+  async getPlantaoChat(): Promise<AtendimentoChat> {
+    const rpc = await supabase.rpc('chat_meu_atendimento');
+    if (!rpc.error && rpc.data) {
+      const r = rpc.data as any;
+      return { ativo: !!r.ativo, desligadoEm: r.desligado_em ?? null, inativoMin: r.inativo_min ?? null };
+    }
+    // sem migracao_chat_transferir.sql: só ligado/desligado
     const { data, error } = await supabase
       .from('chat_plantao')
       .select('ate')
       .gt('ate', new Date().toISOString())
       .limit(1);
     if (error) throw new Error(error.message);
-    return (data ?? []).length > 0;
+    return { ativo: (data ?? []).length > 0, desligadoEm: null, inativoMin: null };
+  }
+
+  async getEmAtendimentoChat(): Promise<PessoaEmAtendimento[]> {
+    const { data, error } = await supabase.rpc('chat_em_atendimento_lista');
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as any[]).map((r) => ({ id: r.usuario, nome: r.nome, esperando: Number(r.esperando ?? 0) }));
+  }
+
+  async transferirConversaChat(conversaId: string, paraId: string): Promise<void> {
+    await this.rpcChat('chat_transferir', { p_conversa: Number(conversaId), p_para: paraId });
   }
 
   async definirPlantaoChat(ativo: boolean): Promise<void> {

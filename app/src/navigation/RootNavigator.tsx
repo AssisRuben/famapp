@@ -31,6 +31,7 @@ import { AvisoEspera } from '../components/AvisoEspera';
 import { CarteiraClientesScreen } from '../screens/CarteiraClientesScreen';
 import { RelatorioMensalScreen } from '../screens/RelatorioMensalScreen';
 import { SideDrawer } from '../components/SideDrawer';
+import { nomeCurto } from '../lib/format';
 import { colors } from '../theme/colors';
 
 const Tab = createBottomTabNavigator();
@@ -122,7 +123,7 @@ function AppTabs() {
           { label: 'Precificação', emoji: '📊', onPress: () => irPara('Precificacao') },
         ]
       : [{ label: 'Cliente para resgate', emoji: '👥', onPress: () => irPara('Clientes') }]),
-    { label: 'Sair', emoji: '🚪', onPress: () => { setMenuAberto(false); signOut(); }, perigo: true },
+    { label: 'Sair / trocar de usuário', emoji: '🚪', onPress: () => { setMenuAberto(false); signOut(); }, perigo: true },
   ];
 
   return (
@@ -334,7 +335,12 @@ function AppTabs() {
         }}
         aoDispensar={dispensar}
       />
-      <SideDrawer visible={menuAberto} onClose={() => setMenuAberto(false)} items={itensDrawer} />
+      <SideDrawer
+        visible={menuAberto}
+        onClose={() => setMenuAberto(false)}
+        items={itensDrawer}
+        usuario={profile ? (ehGestor ? 'Gestor(a)' : nomeCurto(profile.nome)) : undefined}
+      />
     </>
   );
 }

@@ -1129,6 +1129,22 @@ export interface ConversaChat {
   naoAtendimento: boolean;
 }
 
+// "Estou em atendimento" de quem está usando o app. desligadoEm: hoje o
+// banco desligou por inatividade (supabase/migracao_chat_transferir.sql).
+export interface AtendimentoChat {
+  ativo: boolean;
+  desligadoEm: string | null;
+  inativoMin: number | null;
+}
+
+// Vendedor com "Estou em atendimento" ligado (lista do "Transferir para…").
+export interface PessoaEmAtendimento {
+  id: string;
+  nome: string;
+  // clientes esperando resposta com ela agora
+  esperando: number;
+}
+
 export type TipoMensagemChat =
   | 'texto'
   | 'imagem'

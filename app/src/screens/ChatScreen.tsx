@@ -52,6 +52,7 @@ import {
   ConversaChat,
   MensagemChat,
   MudancaChat,
+  PessoaEmAtendimento,
   PRAZO_MEXER_CHAT_MS,
   RespostaRapida,
   StatusChat,
@@ -259,17 +260,37 @@ export function ChatScreen() {
 
   // "Estou em atendimento"; null = migração de performance não instalada
   const [plantao, setPlantao] = useState<boolean | null>(null);
+  // hoje o banco desligou por inatividade (aviso abaixo do botão)
+  const [desligado, setDesligado] = useState<{ em: string; minutos: number | null } | null>(null);
+  const gravandoPlantao = useRef(false);
+  // Relê junto com a lista: o banco desliga quem passa 30 min sem
+  // responder com cliente chegando e colega ativo (migracao_chat_transferir.sql).
   useEffect(() => {
     if (!focado) return;
-    repository.getPlantaoChat().then(setPlantao).catch(() => setPlantao(null));
+    const ler = () =>
+      repository
+        .getPlantaoChat()
+        .then((a) => {
+          if (gravandoPlantao.current) return;
+          setPlantao(a.ativo);
+          setDesligado(!a.ativo && a.desligadoEm ? { em: a.desligadoEm, minutos: a.inativoMin } : null);
+        })
+        .catch(() => setPlantao(null));
+    ler();
+    const intervalo = setInterval(ler, INTERVALO_RECARGA_MS);
+    return () => clearInterval(intervalo);
   }, [focado]);
   const gravarPlantao = async (ativo: boolean) => {
     setPlantao(ativo);
+    if (ativo) setDesligado(null);
+    gravandoPlantao.current = true;
     try {
       await repository.definirPlantaoChat(ativo);
     } catch (e) {
       setPlantao(!ativo);
       alertar('Não foi possível mudar', mensagemErro(e));
+    } finally {
+      gravandoPlantao.current = false;
     }
   };
   // Mesma regra do banco (chat_redistribuir_de): esperando resposta ou com
@@ -287,8 +308,8 @@ export function ChatScreen() {
     confirmar(
       'Sair do atendimento?',
       passam === 1
-        ? 'Sua conversa em andamento vai para um colega em atendimento (ou para a fila, se não houver ninguém).'
-        : `Suas ${passam} conversas em andamento vão para os colegas em atendimento (ou para a fila, se não houver ninguém).`,
+        ? 'Sua conversa em andamento vai para um colega em atendimento (ou fica sem dono, se não houver ninguém).'
+        : `Suas ${passam} conversas em andamento vão para os colegas em atendimento (ou ficam sem dono, se não houver ninguém).`,
       () => gravarPlantao(false),
       { textoConfirmar: 'Sair' }
     );
@@ -374,19 +395,28 @@ export function ChatScreen() {
     pedirFotos(viewableItems.map((v) => v.item.id));
   }).current;
 
-  // Fila e Minhas contam conversas com mensagem NÃO LIDA (zera ao abrir);
-  // Esperando conta quem está sem resposta (só zera ao responder/resolver).
-  const naoLida = (c: ConversaChat) => c.naoLidas > 0;
+  // Todos os números contam a mesma coisa: cliente sem resposta (zera ao
+  // responder/resolver). Antes "Fila" e "Minhas" contavam não lidas e a
+  // Wanessa achava confuso (10/12/2026).
   const filtros: { chave: Filtro; rotulo: string; total: number | null }[] = [
     { chave: 'todas', rotulo: 'Todas', total: null },
-    { chave: 'esperando', rotulo: 'Esperando', total: conversas.filter(esperando).length },
-    { chave: 'fila', rotulo: 'Fila', total: conversas.filter((c) => naFila(c) && naoLida(c)).length },
-    { chave: 'minhas', rotulo: 'Minhas', total: conversas.filter((c) => minha(c) && naoLida(c)).length },
+    { chave: 'esperando', rotulo: 'Sem resposta', total: conversas.filter(esperando).length },
+    { chave: 'fila', rotulo: 'Sem dono', total: conversas.filter((c) => naFila(c) && esperando(c)).length },
+    { chave: 'minhas', rotulo: 'Minhas', total: conversas.filter((c) => minha(c) && esperando(c)).length },
   ];
 
   const lista = (
     <View style={[styles.colunaLista, duasColunas && styles.colunaListaFixa]}>
-      <Text style={styles.titulo}>Chat WhatsApp</Text>
+      <View style={styles.tituloLinha}>
+        <Text style={[styles.titulo, styles.flex]}>Chat WhatsApp</Text>
+        {/* PC da loja é compartilhado: mensagem, atendimento e crédito vão
+            para quem está logado, então mostra quem é (10/12/2026) */}
+        {profile && (
+          <Text style={styles.voceE} numberOfLines={1}>
+            Você é: <Text style={styles.voceENome}>{profile.role === 'gestor' ? 'Gestor(a)' : nomeCurto(profile.nome)}</Text>
+          </Text>
+        )}
+      </View>
       {plantao != null && (
         <View style={styles.plantao}>
           <View style={styles.flex}>
@@ -394,11 +424,13 @@ export function ChatScreen() {
             <Text style={styles.plantaoDetalhe}>
               {profile?.role === 'vendedor'
                 ? plantao
-                  ? 'Você recebe conversas novas até a loja fechar. Sem resposta em 3 min, ela passa para um colega.'
-                  : 'Ligue para receber conversas. Ao desligar, as suas em andamento vão para os colegas.'
+                  ? 'Você recebe conversas novas até a loja fechar. Sem resposta, ela passa para um colega: em 3 min no 1º contato, em 15 min no meio do atendimento.'
+                  : desligado
+                    ? `Desligado às ${hora(desligado.em)}: ${desligado.minutos ?? 30} min sem resposta, e um colega ficou com as conversas. Ligue de novo quando voltar.`
+                    : 'Ligue para receber conversas. Ao desligar, as suas em andamento vão para os colegas.'
                 : plantao
-                  ? 'Você recebe os alertas da fila até a loja fechar.'
-                  : 'Ligue para receber os alertas da fila no celular.'}
+                  ? 'Você recebe os alertas de cliente sem dono até a loja fechar.'
+                  : 'Ligue para receber os alertas de cliente sem dono no celular.'}
             </Text>
           </View>
           <Switch
@@ -460,7 +492,7 @@ export function ChatScreen() {
                 : filtro === 'esperando'
                   ? 'Nenhum cliente sem resposta.'
                   : filtro === 'fila'
-                    ? 'Nenhum cliente esperando atendimento.'
+                    ? 'Nenhuma conversa sem dono.'
                     : 'Nenhuma conversa aqui.'}
             </Text>
           }
@@ -573,6 +605,7 @@ function Conversa({
   const [texto, setTexto] = useState('');
   const [executando, setExecutando] = useState(false);
   const [vinculando, setVinculando] = useState(false);
+  const [transferindo, setTransferindo] = useState(false);
   const [fichaAberta, setFichaAberta] = useState(false);
   const [gravando, setGravando] = useState(false);
   const [anexando, setAnexando] = useState(false);
@@ -993,7 +1026,7 @@ function Conversa({
               ? 'Com você'
               : conversa.nomeResponsavel
                 ? `Com ${nomeCurto(conversa.nomeResponsavel)}`
-                : 'Na fila'}
+                : 'Sem dono'}
         </Text>
         {executando && <ActivityIndicator size="small" />}
         {!minha && (
@@ -1009,6 +1042,9 @@ function Conversa({
             desabilitado={executando}
             aoTocar={() => executar('Não foi possível passar adiante', () => repository.liberarConversaChat(conversa.id))}
           />
+        )}
+        {conversa.situacao === 'aberta' && !conversa.naoAtendimento && (
+          <Botao rotulo="Transferir" desabilitado={executando} aoTocar={() => setTransferindo(true)} />
         )}
         <Botao
           rotulo={conversa.naoAtendimento ? 'É atendimento' : 'Não é atendimento'}
@@ -1203,6 +1239,18 @@ function Conversa({
           aoVincular={(codigo) => {
             setVinculando(false);
             executar('Não foi possível vincular', () => repository.vincularClienteChat(conversa.id, codigo));
+          }}
+        />
+      )}
+
+      {transferindo && (
+        <TransferirConversa
+          conversa={conversa}
+          euId={profile?.id ?? null}
+          aoFechar={() => setTransferindo(false)}
+          aoEscolher={(paraId) => {
+            setTransferindo(false);
+            executar('Não foi possível transferir', () => repository.transferirConversaChat(conversa.id, paraId));
           }}
         />
       )}
@@ -1513,6 +1561,67 @@ function IconeStatus({ status }: { status: MensagemChat['status'] }) {
   );
 }
 
+interface TransferirConversaProps {
+  conversa: ConversaChat;
+  euId: string | null;
+  aoFechar: () => void;
+  aoEscolher: (paraId: string) => void;
+}
+
+// Lista quem está com "Estou em atendimento" ligado (menos o dono atual
+// e quem está transferindo: para ficar com ela, é "Assumir").
+function TransferirConversa({ conversa, euId, aoFechar, aoEscolher }: TransferirConversaProps) {
+  const [pessoas, setPessoas] = useState<PessoaEmAtendimento[] | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+
+  useEffect(() => {
+    let vivo = true;
+    repository
+      .getEmAtendimentoChat()
+      .then((lista) => vivo && setPessoas(lista.filter((p) => p.id !== conversa.responsavelId && p.id !== euId)))
+      .catch((e) => vivo && setErro(mensagemErro(e)));
+    return () => {
+      vivo = false;
+    };
+  }, [conversa.responsavelId, euId]);
+
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={aoFechar}>
+      <Pressable style={styles.modalFundo} onPress={aoFechar}>
+        <Pressable style={styles.modal} onPress={() => {}}>
+          <Text style={styles.modalTitulo}>Transferir para…</Text>
+          <Text style={styles.modalDetalhe}>
+            {nomeConversa(conversa)}
+            {conversa.nomeResponsavel ? ` · hoje com ${nomeCurto(conversa.nomeResponsavel)}` : ' · sem dono'}
+          </Text>
+          {erro && <Text style={styles.modalDetalhe}>Não foi possível carregar: {erro}</Text>}
+          {!erro && pessoas == null && <ActivityIndicator />}
+          {pessoas != null && pessoas.length === 0 && (
+            <Text style={styles.modalDetalhe}>Ninguém mais está com "Estou em atendimento" ligado agora.</Text>
+          )}
+          {pessoas?.map((p) => (
+            <Pressable key={p.id} style={styles.resultado} onPress={() => aoEscolher(p.id)}>
+              <Text style={styles.resultadoNome} numberOfLines={1}>
+                {nomeCurto(p.nome)}
+              </Text>
+              <Text style={styles.modalDetalhe}>
+                {p.esperando === 0
+                  ? 'Ninguém esperando resposta'
+                  : p.esperando === 1
+                    ? '1 cliente esperando resposta'
+                    : `${p.esperando} clientes esperando resposta`}
+              </Text>
+            </Pressable>
+          ))}
+          <Pressable style={styles.modalFechar} onPress={aoFechar}>
+            <Text style={styles.botaoTexto}>Fechar</Text>
+          </Pressable>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
 interface VincularClienteProps {
   conversa: ConversaChat;
   aoFechar: () => void;
@@ -1659,6 +1768,9 @@ const styles = StyleSheet.create({
   },
   semConversa: { color: colors.textSecondary, textAlign: 'center', marginTop: 80 },
   titulo: { fontSize: 18, fontWeight: '700', color: colors.textPrimary, marginBottom: 10 },
+  tituloLinha: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  voceE: { fontSize: 12, color: colors.textSecondary, maxWidth: '55%' },
+  voceENome: { fontWeight: '700', color: colors.navy },
   plantao: {
     flexDirection: 'row',
     alignItems: 'center',

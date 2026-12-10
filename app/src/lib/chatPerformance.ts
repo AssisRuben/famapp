@@ -52,7 +52,7 @@ export function metricasChat(limiteMin: number, repasseMin: number | null): Metr
     },
     {
       chave: 'alertas', grupo: 'Alertas', rotulo: 'Alertas em conversa própria', curto: 'Alertas', principal: true,
-      ajuda: 'Quando o alerta disparou, a conversa já estava com a pessoa. Alerta da fila conta só para a loja.',
+      ajuda: 'Quando o alerta disparou, a conversa já estava com a pessoa. Alerta de conversa sem dono conta só para a loja.',
       valor: (l) => l.alertas, formatar: inteiro,
     },
     {
@@ -65,12 +65,12 @@ export function metricasChat(limiteMin: number, repasseMin: number | null): Metr
     },
     {
       chave: 'recebidas', grupo: 'Distribuição', rotulo: 'Conversas recebidas', curto: 'Recebidas',
-      ajuda: 'Vieram automaticamente para a pessoa: cliente novo, fila, colega que saiu ou repasse.',
+      ajuda: 'Vieram automaticamente para a pessoa: cliente novo, conversa sem dono, colega que saiu ou repasse.',
       valor: (l) => l.recebidas, formatar: inteiro,
     },
     {
-      chave: 'repassadas', grupo: 'Distribuição', rotulo: `Passaram adiante sem resposta em ${prazoRepasse}`, curto: 'Repassadas',
-      ajuda: `Estavam com a pessoa e foram para um colega porque ninguém respondeu em ${prazoRepasse}.`,
+      chave: 'repassadas', grupo: 'Distribuição', rotulo: 'Passaram adiante sem resposta no prazo', curto: 'Repassadas',
+      ajuda: `Estavam com a pessoa e foram para um colega porque ninguém respondeu no prazo: ${prazoRepasse} no 1º contato, mais tempo no meio do atendimento.`,
       valor: (l) => l.repassadas, formatar: inteiro,
     },
     {

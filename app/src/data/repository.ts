@@ -39,6 +39,8 @@ import {
   ParametrosCompra,
   PedidoPendenteCompra,
   ConversaChat,
+  AtendimentoChat,
+  PessoaEmAtendimento,
   EnviarMidiaChatInput,
   MensagemChat,
   MudancaChat,
@@ -358,6 +360,9 @@ export interface DataRepository {
   marcarLidaChat(conversaId: string, registrarAcesso: boolean): Promise<void>;
   assumirConversaChat(conversaId: string): Promise<void>;
   liberarConversaChat(conversaId: string): Promise<void>;
+  // Passa para uma pessoa escolhida (precisa estar em atendimento).
+  transferirConversaChat(conversaId: string, paraId: string): Promise<void>;
+  getEmAtendimentoChat(): Promise<PessoaEmAtendimento[]>;
   resolverConversaChat(conversaId: string): Promise<void>;
   // Clientes sem resposta além do limite (supabase/migracao_chat_alertas.sql).
   getAtrasadasChat(): Promise<ConversaChat[]>;
@@ -365,7 +370,7 @@ export interface DataRepository {
   // Todos que estão sem resposta agora, do que espera há mais tempo.
   getEsperandoChat(): Promise<ConversaChat[]>;
   // "Estou em atendimento": recebe os alertas da fila até a loja fechar.
-  getPlantaoChat(): Promise<boolean>;
+  getPlantaoChat(): Promise<AtendimentoChat>;
   definirPlantaoChat(ativo: boolean): Promise<void>;
   getPerformanceChat(dataInicio: string, dataFim: string): Promise<PerformanceChat>;
   // codigoCliente null = desvincular

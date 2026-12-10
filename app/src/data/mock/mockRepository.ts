@@ -44,6 +44,8 @@ import {
   ParametrosCompra,
   PedidoPendenteCompra,
   ConversaChat,
+  AtendimentoChat,
+  PessoaEmAtendimento,
   EnviarMidiaChatInput,
   MensagemChat,
   PRAZO_MEXER_CHAT_MS,
@@ -2037,8 +2039,16 @@ class MockRepository implements DataRepository {
     this.respostasRapidas = this.respostasRapidas.filter((r) => r.id !== id);
   }
 
-  async getPlantaoChat(): Promise<boolean> {
-    return this.chatPlantao;
+  async getPlantaoChat(): Promise<AtendimentoChat> {
+    return { ativo: this.chatPlantao, desligadoEm: null, inativoMin: 30 };
+  }
+
+  async getEmAtendimentoChat(): Promise<PessoaEmAtendimento[]> {
+    return [{ id: 'mock-colega', nome: 'COLEGA DE TESTE', esperando: 1 }];
+  }
+
+  async transferirConversaChat(conversaId: string, paraId: string): Promise<void> {
+    this.alterarConversaChat(conversaId, { responsavelId: paraId, nomeResponsavel: 'COLEGA DE TESTE' });
   }
 
   async definirPlantaoChat(ativo: boolean): Promise<void> {

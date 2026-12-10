@@ -184,7 +184,7 @@ export function ChatPerformance({ ano, mes }: ChatPerformanceProps) {
                 {nomeCliente(c)}
               </Text>
               <Text style={styles.esperaQuem} numberOfLines={1}>
-                {c.nomeResponsavel ? nomeCurto(c.nomeResponsavel) : 'Na fila'}
+                {c.nomeResponsavel ? nomeCurto(c.nomeResponsavel) : 'Sem dono'}
               </Text>
               <Text style={[styles.esperaTempo, c.atrasada && styles.esperaAtrasada]}>
                 {c.atrasada ? '⏰ ' : ''}
@@ -205,7 +205,7 @@ export function ChatPerformance({ ano, mes }: ChatPerformanceProps) {
               return (
                 <MetricTile
                   key={chave}
-                  label={chave === 'alertas' ? `Alertas (${loja.alertasFila} na fila)` : m.rotulo}
+                  label={chave === 'alertas' ? `Alertas (${loja.alertasFila} sem dono)` : m.rotulo}
                   value={textoMetrica(m, loja)}
                   style={emTabela ? styles.tilePc : undefined}
                 />

@@ -15,9 +15,12 @@ interface SideDrawerProps {
   visible: boolean;
   onClose: () => void;
   items: SideDrawerItem[];
+  // nome de quem está logado, mostrado logo antes do "Sair" (PC da loja
+  // é compartilhado; 10/12/2026)
+  usuario?: string;
 }
 
-export function SideDrawer({ visible, onClose, items }: SideDrawerProps) {
+export function SideDrawer({ visible, onClose, items, usuario }: SideDrawerProps) {
   const translateX = useRef(new Animated.Value(-LARGURA_PAINEL)).current;
 
   useEffect(() => {
@@ -45,6 +48,11 @@ export function SideDrawer({ visible, onClose, items }: SideDrawerProps) {
           {items.map((item, index) => (
             <React.Fragment key={item.label}>
               {item.perigo && index > 0 && <View style={styles.divisor} />}
+              {item.perigo && usuario && (
+                <Text style={styles.usuario} numberOfLines={1}>
+                  Logado como <Text style={styles.usuarioNome}>{usuario}</Text>
+                </Text>
+              )}
               <Pressable style={styles.item} onPress={item.onPress}>
                 <Text style={styles.itemEmoji}>{item.emoji}</Text>
                 <Text style={[styles.itemLabel, item.perigo && styles.itemLabelPerigo]}>{item.label}</Text>
@@ -97,6 +105,8 @@ const styles = StyleSheet.create({
   itemEmoji: { fontSize: 20, width: 24, textAlign: 'center' },
   itemLabel: { fontSize: 15, fontWeight: '600', color: colors.textPrimary },
   itemLabelPerigo: { color: colors.red },
+  usuario: { fontSize: 13, color: colors.textSecondary, paddingHorizontal: 8, paddingTop: 4 },
+  usuarioNome: { fontWeight: '700', color: colors.navy },
   divisor: {
     height: StyleSheet.hairlineWidth,
     backgroundColor: colors.border,
