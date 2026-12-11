@@ -108,6 +108,7 @@ import { todayISO } from '../../lib/format';
 import { codigosEmCampanhaValendo, sugerirCandidatos } from '../../lib/campanhas';
 import { calcularSugestaoCompras } from '../../lib/doseCerta';
 import { calcularEstoqueZeradoGiroAlto, calcularRelatorioPrecificacao } from '../../lib/precificacao';
+import { filtrarCandidatosAltoValor } from '../../lib/resgate';
 
 const SESSION_KEY = '@farmapp/session';
 const RECEITAS_OVERRIDES_KEY = '@farmapp/receitas_overrides';
@@ -778,10 +779,19 @@ class MockRepository implements DataRepository {
     return delay(linhas);
   }
 
-  async getProdutosRecorrentesDoVendedor(profile: Profile): Promise<ProdutoRecorrenteCliente[]> {
+  async getProdutosRecorrentesDoVendedor(profile: Profile, apenasAtrasados = false): Promise<ProdutoRecorrenteCliente[]> {
     if (profile.codigoVendedor == null) return delay([]);
     const doVendedor = vendaItensDetalheSeed.filter((v) => v.codigoVendedor === profile.codigoVendedor);
-    return delay(agregarProdutosRecorrentes(doVendedor));
+    const linhas = agregarProdutosRecorrentes(doVendedor);
+    return delay(apenasAtrasados ? linhas.filter((l) => l.atrasado) : linhas);
+  }
+
+  async getClientesAltoValorSumindo(profile: Profile): Promise<ClienteDoVendedor[]> {
+    return filtrarCandidatosAltoValor(await this.getClientesValorGeral(profile));
+  }
+
+  async getTelefonesClientes(codigosClientes: number[]): Promise<Record<number, string | null>> {
+    return delay(Object.fromEntries(codigosClientes.map((c) => [c, telefoneCliente(c)])));
   }
 
   async getSugestoesCliente(_codigoCliente: number): Promise<SugestaoCliente[]> {

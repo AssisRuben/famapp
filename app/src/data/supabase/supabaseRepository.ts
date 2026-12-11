@@ -102,6 +102,7 @@ import { LinhaRpcAfinidade, mapearSugestoesAfinidade, resolverCodigosSeed } from
 import { rotuloSemana } from '../../lib/metas';
 import { todayISO } from '../../lib/format';
 import { withTimeout } from '../../lib/timeout';
+import { CLIENTE_SUMIU_DIAS, CLIENTE_SUMIU_MAX_DIAS, filtrarCandidatosAltoValor, MIN_COMPRAS_RESGATE } from '../../lib/resgate';
 
 function round2(valor: number): number {
   return Math.round(valor * 100) / 100;
@@ -541,6 +542,46 @@ class SupabaseRepository implements DataRepository {
     }));
   }
 
+  async getClientesAltoValorSumindo(profile: Profile): Promise<ClienteDoVendedor[]> {
+    const { data, error } = await supabase.rpc('alertas_alto_valor_sumindo', {
+      p_dias_min: CLIENTE_SUMIU_DIAS,
+      p_dias_max: CLIENTE_SUMIU_MAX_DIAS,
+      p_min_compras: MIN_COMPRAS_RESGATE,
+    });
+    if (error) {
+      // Sem supabase/migracao_alertas_rapido.sql rodado: faz do jeito
+      // antigo (baixa todos e filtra aqui), mais lento mas igual.
+      if (error.code === 'PGRST202' || error.code === '42883') {
+        return filtrarCandidatosAltoValor(await this.getClientesValorGeral(profile));
+      }
+      throw error;
+    }
+    return (data ?? []).map((r: any) => ({
+      codigo: r.codigo,
+      nome: r.nome,
+      telefone: r.telefone,
+      email: null,
+      dataNascimento: null,
+      valorTotal: Number(r.valor_total),
+      ultimaCompra: r.ultima_compra,
+      qtdCompras: Number(r.qtd_compras),
+    }));
+  }
+
+  async getTelefonesClientes(codigosClientes: number[]): Promise<Record<number, string | null>> {
+    const resultado: Record<number, string | null> = {};
+    const unicos = [...new Set(codigosClientes)];
+    for (let i = 0; i < unicos.length; i += 150) {
+      const { data, error } = await supabase
+        .from('clientes')
+        .select('codigo, celular, fone')
+        .in('codigo', unicos.slice(i, i + 150));
+      if (error) throw error;
+      for (const r of data ?? []) resultado[r.codigo] = r.celular || r.fone || null;
+    }
+    return resultado;
+  }
+
   // Enriquecimento opcional (migracao_resgate_alto_valor.sql): sem a view,
   // a mensagem cai no texto genérico em vez de quebrar o card.
   async getProdutoPreferidoClientes(codigosClientes: number[]): Promise<Record<number, string>> {
@@ -677,8 +718,22 @@ class SupabaseRepository implements DataRepository {
     }));
   }
 
-  async getProdutosRecorrentesDoVendedor(profile: Profile): Promise<ProdutoRecorrenteCliente[]> {
+  async getProdutosRecorrentesDoVendedor(profile: Profile, apenasAtrasados = false): Promise<ProdutoRecorrenteCliente[]> {
     if (profile.codigoVendedor == null) return [];
+    if (apenasAtrasados) {
+      return (
+        await this.buscarPaginado((inicio, fim) =>
+          supabase
+            .from('vw_clientes_produtos_vendedor')
+            .select('*')
+            .eq('codigo_vendedor', profile.codigoVendedor)
+            .eq('atrasado', true)
+            .order('codigo_cliente', { ascending: true })
+            .order('codigo_produto', { ascending: true })
+            .range(inicio, fim)
+        )
+      ).map(mapearRecorrente);
+    }
     // mesma paginação de getClientesDoVendedor — pode passar de 1000
     // linhas fácil (1 linha por produto distinto de cada cliente).
     // .order() ANTES do .range() não é opcional aqui: sem ordenação

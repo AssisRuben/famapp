@@ -123,6 +123,7 @@ function AppTabs() {
           { label: 'Precificação', emoji: '📊', onPress: () => irPara('Precificacao') },
         ]
       : [{ label: 'Cliente para resgate', emoji: '👥', onPress: () => irPara('Clientes') }]),
+    { label: 'Receitas', emoji: '💊', onPress: () => irPara('Receitas') },
     { label: 'Sair / trocar de usuário', emoji: '🚪', onPress: () => { setMenuAberto(false); signOut(); }, perigo: true },
   ];
 
@@ -170,7 +171,12 @@ function AppTabs() {
         <Tab.Screen
           name="Receitas"
           component={ReceitasScreen}
-          options={{ title: 'Receitas', tabBarIcon: ({ focused }) => <TabIcon emoji="💊" focused={focused} /> }}
+          // saiu da barra para o menu (11/12/2026), pra deixar o app mais limpo
+          options={{
+            title: 'Receitas',
+            tabBarIcon: ({ focused }) => <TabIcon emoji="💊" focused={focused} />,
+            ...abaOculta(true),
+          }}
         />
         <Tab.Screen
           name="Clientes"

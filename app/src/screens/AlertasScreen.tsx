@@ -2,12 +2,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from '../context/AuthContext';
 import { repository } from '../data';
 import { Card } from '../components/Card';
 import { WhatsAppButton } from '../components/WhatsAppButton';
 import { PhoneCallButton } from '../components/PhoneCallButton';
-import { LoadingFarmacia } from '../components/LoadingFarmacia';
 import { colors } from '../theme/colors';
 import { formatBRL, formatDateBR, nomeCurto, todayISO } from '../lib/format';
 import { existeRegistroContato, foiContatadoRecentemente } from '../lib/contatos';
@@ -15,7 +15,6 @@ import { cacheGet, cacheSet } from '../lib/cache';
 import {
   CLIENTE_SUMIU_DIAS,
   CLIENTE_SUMIU_MAX_DIAS,
-  MIN_COMPRAS_RESGATE,
   mensagemResgate,
   noGrupoControleResgate,
   nomeProdutoLegivel,
@@ -395,8 +394,9 @@ interface AlertaCardInfo {
 // ver lib/cache.ts), em vez de começar do zero toda vez.
 interface AlertasDados {
   alertasPromocao: ProdutoPromocaoAlerta[];
-  clientes: ClienteDoVendedor[];
-  clientesValorGeral: ClienteDoVendedor[];
+  // só os candidatos a "alto valor sumindo", já filtrados no banco
+  clientesAltoValor: ClienteDoVendedor[];
+  // só os atrasados (o card só mostra a contagem)
   produtosRecorrentes: ProdutoRecorrenteCliente[];
   receitas: VendaReceitaPendente[];
   antimicrobianos: VendaAntimicrobianoRecente[];
@@ -408,25 +408,71 @@ interface AlertasDados {
   campanhasVendaAdicionalAtivas: CampanhaVendaAdicional[];
   vendasVendaAdicionalPorCampanha: Record<string, VendaVendaAdicional[]>;
 }
+type Fonte = keyof AlertasDados;
+
+const DADOS_VAZIOS: AlertasDados = {
+  alertasPromocao: [],
+  clientesAltoValor: [],
+  produtosRecorrentes: [],
+  receitas: [],
+  antimicrobianos: [],
+  identificacaoComprador: [],
+  metas: [],
+  contatos: [],
+  carteiraClientes: [],
+  donosCarteira: [],
+  campanhasVendaAdicionalAtivas: [],
+  vendasVendaAdicionalPorCampanha: {},
+};
+const TODAS_AS_FONTES = Object.keys(DADOS_VAZIOS) as Fonte[];
+
+// De que cada card depende: o número e a lista só aparecem quando tudo
+// isso chegou (11/12/2026 — a tela passou a abrir na hora e preencher
+// card a card, em vez de esperar a mais lenta das consultas).
+const FONTES_DO_CARD: Record<string, Fonte[]> = {
+  uso_continuo: ['produtosRecorrentes', 'contatos'],
+  carteira_clientes: ['carteiraClientes', 'contatos', 'donosCarteira'],
+  meta_risco: ['metas'],
+  receita_pendente: ['receitas'],
+  antibiotico: ['antimicrobianos', 'contatos'],
+  sem_comprador: ['identificacaoComprador'],
+  alto_valor_sumindo: ['clientesAltoValor', 'contatos', 'donosCarteira'],
+  promocao: ['alertasPromocao', 'contatos'],
+  venda_adicional: ['campanhasVendaAdicionalAtivas', 'vendasVendaAdicionalPorCampanha'],
+};
+
+// Números dos cards da última vez, gravados no aparelho: abrindo o app
+// de novo, os cards já aparecem com eles enquanto atualiza. Só os
+// números — nome e telefone de cliente não ficam gravados (o PC da loja
+// é compartilhado).
+const chaveContagens = (perfilId: string) => `alertas:contagens:${perfilId}`;
 
 export function AlertasScreen() {
   const { profile } = useAuth();
   const navigation = useNavigation<any>();
-  const [alertasPromocao, setAlertasPromocao] = useState<ProdutoPromocaoAlerta[]>([]);
-  const [clientes, setClientes] = useState<ClienteDoVendedor[]>([]);
-  const [clientesValorGeral, setClientesValorGeral] = useState<ClienteDoVendedor[]>([]);
-  const [produtosRecorrentes, setProdutosRecorrentes] = useState<ProdutoRecorrenteCliente[]>([]);
-  const [receitas, setReceitas] = useState<VendaReceitaPendente[]>([]);
-  const [antimicrobianos, setAntimicrobianos] = useState<VendaAntimicrobianoRecente[]>([]);
-  const [identificacaoComprador, setIdentificacaoComprador] = useState<IdentificacaoCompradorVendedor[]>([]);
+  const [dados, setDados] = useState<AlertasDados>(DADOS_VAZIOS);
+  const {
+    alertasPromocao,
+    clientesAltoValor,
+    produtosRecorrentes,
+    receitas,
+    antimicrobianos,
+    identificacaoComprador,
+    metas,
+    contatos,
+    carteiraClientes,
+    donosCarteira,
+    campanhasVendaAdicionalAtivas,
+    vendasVendaAdicionalPorCampanha,
+  } = dados;
+  // prontas: já tem valor na tela (do cache ou do banco); frescas: veio
+  // do banco nesta abertura (o que grava "não contatado" exige isso).
+  const [prontas, setProntas] = useState<ReadonlySet<Fonte>>(new Set());
+  const [frescas, setFrescas] = useState<ReadonlySet<Fonte>>(new Set());
+  const [contagensSalvas, setContagensSalvas] = useState<Record<string, number>>({});
+  const [atualizando, setAtualizando] = useState(false);
+  const [cargasCompletas, setCargasCompletas] = useState(0);
   const [filtroSemComprador, setFiltroSemComprador] = useState<ModoFiltroSemComprador>('todas');
-  const [metas, setMetas] = useState<MetaVendedor[]>([]);
-  const [contatos, setContatos] = useState<ContatoCliente[]>([]);
-  const [campanhasVendaAdicionalAtivas, setCampanhasVendaAdicionalAtivas] = useState<CampanhaVendaAdicional[]>([]);
-  const [vendasVendaAdicionalPorCampanha, setVendasVendaAdicionalPorCampanha] = useState<Record<string, VendaVendaAdicional[]>>({});
-  const [carteiraClientes, setCarteiraClientes] = useState<ClienteCarteira[]>([]);
-  const [donosCarteira, setDonosCarteira] = useState<DonoCarteira[]>([]);
-  const [loading, setLoading] = useState(true);
   const [falhas, setFalhas] = useState<string[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [expandido, setExpandido] = useState<string | null>(null);
@@ -437,23 +483,10 @@ export function AlertasScreen() {
     scrollRef.current?.scrollTo({ y: 0, animated: true });
   };
 
-  // Chamadores só usam os setState — memoizado com [] porque os
-  // setters do useState são estáveis, e é chamado tanto na hidratação
-  // do cache quanto no fim de um load() de verdade.
+  // Hidratação do cache da sessão: tudo de uma vez, tudo pronto.
   const aplicarDados = useCallback((d: AlertasDados) => {
-    setAlertasPromocao(d.alertasPromocao);
-    setClientes(d.clientes);
-    setClientesValorGeral(d.clientesValorGeral);
-    setProdutosRecorrentes(d.produtosRecorrentes);
-    setReceitas(d.receitas);
-    setAntimicrobianos(d.antimicrobianos);
-    setIdentificacaoComprador(d.identificacaoComprador);
-    setMetas(d.metas);
-    setContatos(d.contatos);
-    setCarteiraClientes(d.carteiraClientes);
-    setDonosCarteira(d.donosCarteira);
-    setCampanhasVendaAdicionalAtivas(d.campanhasVendaAdicionalAtivas);
-    setVendasVendaAdicionalPorCampanha(d.vendasVendaAdicionalPorCampanha);
+    setDados(d);
+    setProntas(new Set(TODAS_AS_FONTES));
   }, []);
 
   const load = useCallback(async () => {
@@ -464,76 +497,85 @@ export function AlertasScreen() {
     // depois da recompra prevista) zerar TODOS os cards — achado
     // 29/09/2026, Alertas da Wanessa inteiro em 0. Quem falha mantém o
     // valor anterior (cache) e entra no aviso do topo.
-    const anterior = cacheGet<AlertasDados>(`alertas:${profile.id}`);
+    const chaveCache = `alertas:${profile.id}`;
+    const anterior = cacheGet<AlertasDados>(chaveCache);
     const falhou: string[] = [];
-    const tentar = <T,>(nome: string, p: Promise<T>, reserva: T): Promise<T> =>
-      p.catch((e) => {
-        console.warn(`Alertas: falha ao carregar ${nome}`, e);
-        falhou.push(nome);
-        return reserva;
+    const novos: Partial<AlertasDados> = {};
+    const falha = (nome: string, e: unknown) => {
+      console.warn(`Alertas: falha ao carregar ${nome}`, e);
+      falhou.push(nome);
+    };
+    // Cada consulta vai pra tela assim que chega (11/12/2026), sem
+    // esperar as outras.
+    const receber = (parte: Partial<AlertasDados>) => {
+      Object.assign(novos, parte);
+      const fontes = Object.keys(parte) as Fonte[];
+      setDados((d) => ({ ...d, ...parte }));
+      setProntas((atual) => new Set([...atual, ...fontes]));
+      setFrescas((atual) => new Set([...atual, ...fontes]));
+    };
+    const buscar = <K extends Fonte>(nome: string, campo: K, p: Promise<AlertasDados[K]>) =>
+      p
+        .catch((e) => {
+          falha(nome, e);
+          return anterior?.[campo] ?? DADOS_VAZIOS[campo];
+        })
+        .then((valor) => receber({ [campo]: valor } as Partial<AlertasDados>));
+
+    // Venda adicional: só as campanhas ativas hoje; as vendas de cada uma
+    // vêm já aqui (o número do card precisa da soma antes de expandir).
+    const vendaAdicional = repository
+      .getCampanhasVendaAdicional(profile)
+      .then(async (todas) => {
+        const hojeIso = todayISO();
+        const ativas = todas.filter((c) => campanhaAtiva(c, hojeIso));
+        const porCampanha: Record<string, VendaVendaAdicional[]> = {};
+        await Promise.all(
+          ativas.map(async (c) => {
+            porCampanha[c.id] = await repository.getVendasVendaAdicional(profile, c.id).catch((e) => {
+              falha('venda adicional', e);
+              return anterior?.vendasVendaAdicionalPorCampanha[c.id] ?? [];
+            });
+          })
+        );
+        receber({ campanhasVendaAdicionalAtivas: ativas, vendasVendaAdicionalPorCampanha: porCampanha });
+      })
+      .catch((e) => {
+        falha('venda adicional', e);
+        receber({
+          campanhasVendaAdicionalAtivas: anterior?.campanhasVendaAdicionalAtivas ?? [],
+          vendasVendaAdicionalPorCampanha: anterior?.vendasVendaAdicionalPorCampanha ?? {},
+        });
       });
-    const [promocao, cli, valorGeral, prod, rec, antim, ident, met, cont, carteira, donos, todasCampanhasVA] = await Promise.all([
-      tentar('promoção', repository.getProdutosEmPromocao(profile), anterior?.alertasPromocao ?? []),
-      tentar('clientes', repository.getClientesDoVendedor(profile), anterior?.clientes ?? []),
-      tentar('clientes de alto valor', repository.getClientesValorGeral(profile), anterior?.clientesValorGeral ?? []),
-      tentar('uso contínuo', repository.getProdutosRecorrentesDoVendedor(profile), anterior?.produtosRecorrentes ?? []),
-      tentar('receitas', repository.getVendasComReceita(profile), anterior?.receitas ?? []),
-      tentar('antibióticos', repository.getVendasAntimicrobianoRecente(profile), anterior?.antimicrobianos ?? []),
-      tentar('venda sem comprador', repository.getIdentificacaoCompradorPorVendedor(profile), anterior?.identificacaoComprador ?? []),
-      tentar('metas', repository.getMetas(profile, hoje.getFullYear(), hoje.getMonth() + 1), anterior?.metas ?? []),
-      tentar('contatos', repository.getContatosRecentes(profile), anterior?.contatos ?? []),
+
+    await Promise.all([
+      buscar('promoção', 'alertasPromocao', repository.getProdutosEmPromocao(profile)),
+      buscar('clientes de alto valor', 'clientesAltoValor', repository.getClientesAltoValorSumindo(profile)),
+      buscar('uso contínuo', 'produtosRecorrentes', repository.getProdutosRecorrentesDoVendedor(profile, true)),
+      buscar('receitas', 'receitas', repository.getVendasComReceita(profile)),
+      buscar('antibióticos', 'antimicrobianos', repository.getVendasAntimicrobianoRecente(profile)),
+      buscar('venda sem comprador', 'identificacaoComprador', repository.getIdentificacaoCompradorPorVendedor(profile)),
+      buscar('metas', 'metas', repository.getMetas(profile, hoje.getFullYear(), hoje.getMonth() + 1)),
+      buscar('contatos', 'contatos', repository.getContatosRecentes(profile)),
       // Sem codigoVendedor: vendedor traz a própria carteira, gestor
       // traz a de todo mundo somada (card de Alertas é um resumo geral
       // — o detalhe por vendedor fica na aba "Carteira de clientes").
-      tentar('carteira', repository.getCarteiraClientes(profile), anterior?.carteiraClientes ?? []),
+      buscar('carteira', 'carteiraClientes', repository.getCarteiraClientes(profile)),
       // Quem é dono de cada cliente em QUALQUER carteira (não só a do
       // vendedor logado) — usado no card "Cliente de alto valor
       // sumindo" pra avisar se o cliente já é acompanhado por alguém.
-      tentar('donos da carteira', repository.getDonosCarteira(profile), anterior?.donosCarteira ?? []),
-      // Venda adicional: só as campanhas ativas hoje interessam pro
-      // card de Alertas. Não depende de nenhuma das chamadas acima —
-      // estava rodando depois deste Promise.all inteiro terminar, sem
-      // motivo (achado 23/09/2026, auditoria de performance).
-      tentar('venda adicional', repository.getCampanhasVendaAdicional(profile), []),
+      buscar('donos da carteira', 'donosCarteira', repository.getDonosCarteira(profile)),
+      vendaAdicional,
     ]);
 
-    // Busca as vendas de cada campanha ativa já aqui (não é lazy como o
-    // histórico de cliente, porque o número do card precisa da soma
-    // antes mesmo de expandir).
-    const hojeIso = todayISO();
-    const ativasVA = todasCampanhasVA.filter((c) => campanhaAtiva(c, hojeIso));
-    const vendasPorCampanhaVA: Record<string, VendaVendaAdicional[]> = {};
-    await Promise.all(
-      ativasVA.map(async (c) => {
-        vendasPorCampanhaVA[c.id] = await tentar(
-          'venda adicional',
-          repository.getVendasVendaAdicional(profile, c.id),
-          anterior?.vendasVendaAdicionalPorCampanha[c.id] ?? []
-        );
-      })
-    );
-
-    const dados: AlertasDados = {
-      alertasPromocao: promocao,
-      clientes: cli,
-      clientesValorGeral: valorGeral,
-      produtosRecorrentes: prod,
-      receitas: rec,
-      antimicrobianos: antim,
-      identificacaoComprador: ident,
-      metas: met,
-      contatos: cont,
-      carteiraClientes: carteira,
-      donosCarteira: donos,
-      campanhasVendaAdicionalAtivas: ativasVA,
-      vendasVendaAdicionalPorCampanha: vendasPorCampanhaVA,
-    };
-    aplicarDados(dados);
     setFalhas([...new Set(falhou)]);
     // Com falha, não grava no cache — a próxima abertura tenta de novo
     // sem congelar uma lista vazia como se fosse o resultado real.
-    if (falhou.length === 0) cacheSet(`alertas:${profile.id}`, dados);
-  }, [profile, aplicarDados]);
+    if (falhou.length === 0) {
+      cacheSet(chaveCache, { ...DADOS_VAZIOS, ...novos });
+      setCargasCompletas((n) => n + 1);
+    }
+  }, [profile]);
 
   // Registra a tentativa de contato e já suprime da lista na hora
   // (otimista) — ver lib/contatos.ts pra janela de cada motivo.
@@ -546,32 +588,41 @@ export function AlertasScreen() {
     if (!profile) return;
     const chaveCache = `alertas:${profile.id}`;
     const novo: ContatoCliente = { codigoCliente, motivo, codigoProduto, contatadoEm: new Date().toISOString() };
-    setContatos((atual) => [...atual, novo]);
+    setDados((d) => ({ ...d, contatos: [...d.contatos, novo] }));
     const cacheado = cacheGet<AlertasDados>(chaveCache);
     if (cacheado) cacheSet(chaveCache, { ...cacheado, contatos: [...cacheado.contatos, novo] });
     repository
       .registrarContato({ codigoCliente, motivo, tipoContato, codigoProduto, codigoVendedor: profile.codigoVendedor })
       .catch(() => {
-        setContatos((atual) => atual.filter((c) => c !== novo));
+        setDados((d) => ({ ...d, contatos: d.contatos.filter((c) => c !== novo) }));
         const atual = cacheGet<AlertasDados>(chaveCache);
         if (atual) cacheSet(chaveCache, { ...atual, contatos: atual.contatos.filter((c) => c !== novo) });
       });
   };
 
   // Stale-while-revalidate: se já tem resultado em cache dessa sessão
-  // (ver lib/cache.ts), mostra na hora sem spinner e atualiza por trás;
-  // só bloqueia a tela com loading na primeira vez sem nada em cache.
+  // (ver lib/cache.ts), mostra na hora e atualiza por trás. Sem cache
+  // (app recém-aberto), a tela abre do mesmo jeito: cards com o número
+  // da última vez (gravado no aparelho) até chegar o atual.
   useEffect(() => {
     if (!profile) return;
     const cacheado = cacheGet<AlertasDados>(`alertas:${profile.id}`);
     if (cacheado) {
       aplicarDados(cacheado);
-      setLoading(false);
     } else {
-      setLoading(true);
+      AsyncStorage.getItem(chaveContagens(profile.id))
+        .then((texto) => {
+          if (texto) setContagensSalvas(JSON.parse(texto));
+        })
+        .catch(() => {});
     }
-    load().finally(() => setLoading(false));
+    setAtualizando(true);
+    load().finally(() => setAtualizando(false));
   }, [load, profile, aplicarDados]);
+
+  const cardPronto = (chave: string) => (FONTES_DO_CARD[chave] ?? []).every((f) => prontas.has(f));
+  // Seção aberta só desenha com os dados dela; antes disso, um spinner.
+  const mostrar = (chave: string) => expandido === chave && cardPronto(chave);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -666,38 +717,28 @@ export function AlertasScreen() {
     [donosCarteira]
   );
 
-  // clientesValorGeral (não `clientes`, que é escopado por vendedor) —
-  // achado 09/08/2026: usando a lista por vendedor, um cliente que
-  // comprou recentemente com OUTRO vendedor entrava como "sumindo" na
-  // lista de quem não foi o vendedor da última compra, porque
-  // valorTotal/ultimaCompra daquela lista já vêm recortados pra 1
-  // vendedor só. É oportunidade de contato pra qualquer atendente,
-  // então soma qualquer vendedor mesmo.
-  const clientesAltoValorSumindo = useMemo(() => {
-    const comValor = clientesValorGeral.filter((c) => c.valorTotal > 0).sort((a, b) => b.valorTotal - a.valorTotal);
-    const corteTop25 = comValor[Math.floor(comValor.length * 0.25)]?.valorTotal ?? 0;
-    // [01/10/2026] teto de 180 dias, 2+ compras e grupo de controle — ver
-    // lib/resgate.ts (o contato antigo não trazia cliente de volta).
-    return comValor
-      .filter((c) => {
-        if (c.valorTotal < corteTop25 || !c.ultimaCompra) return false;
-        const dias = diasDesde(c.ultimaCompra, hoje);
-        return (
-          dias >= CLIENTE_SUMIU_DIAS &&
-          dias <= CLIENTE_SUMIU_MAX_DIAS &&
-          (c.qtdCompras ?? MIN_COMPRAS_RESGATE) >= MIN_COMPRAS_RESGATE &&
-          !noGrupoControleResgate(c.codigo, hoje) &&
-          !foiContatadoRecentemente(contatos, c.codigo, 'alto_valor_sumindo')
-        );
-      })
-      .sort((a, b) => b.valorTotal - a.valorTotal);
+  // Valor e última compra somam QUALQUER vendedor (achado 09/08/2026: a
+  // lista por vendedor fazia cliente que comprou recente com OUTRO
+  // vendedor entrar como "sumindo"). Top 25%, 60–180 dias e 2+ compras
+  // já vêm filtrados do banco (getClientesAltoValorSumindo); aqui só o
+  // grupo de controle e quem já foi contatado — ver lib/resgate.ts.
+  const clientesAltoValorSumindo = useMemo(
+    () =>
+      clientesAltoValor
+        .filter(
+          (c) =>
+            !noGrupoControleResgate(c.codigo, hoje) && !foiContatadoRecentemente(contatos, c.codigo, 'alto_valor_sumindo')
+        )
+        .sort((a, b) => b.valorTotal - a.valorTotal),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clientesValorGeral, contatos]);
+    [clientesAltoValor, contatos]
+  );
 
   // Produto que cada cliente da lista mais comprava (sem receita) — vai
-  // na mensagem do WhatsApp. Só busca quando a lista muda de verdade.
+  // na mensagem do WhatsApp. Só busca quando a lista muda de verdade (e
+  // depois dos contatos, pra não buscar duas vezes).
   const [produtoPreferido, setProdutoPreferido] = useState<Record<number, string>>({});
-  const codigosAltoValor = clientesAltoValorSumindo.map((c) => c.codigo).join(',');
+  const codigosAltoValor = cardPronto('alto_valor_sumindo') ? clientesAltoValorSumindo.map((c) => c.codigo).join(',') : '';
   useEffect(() => {
     if (!codigosAltoValor) return;
     let cancelado = false;
@@ -732,16 +773,31 @@ export function AlertasScreen() {
   // Trier, a entrada mal cadastrada é a que aparece na venda). Dedupe
   // por (cliente, produto) — se comprou o mesmo antibiótico 2x na
   // janela, mantém só a venda mais recente pra contagem de dias.
-  // [10/08/2026] telefone vem de `clientesValorGeral` (QUALQUER
-  // vendedor, ver getClientesValorGeral), não de `clientes` — esse é
-  // escopado só pro vendedor logado (vw_clientes_por_vendedor), mas a
-  // lista de antibiótico mostra venda de QUALQUER vendedor da equipe.
-  // Usar `clientes` fazia o telefone sumir sempre que o antibiótico foi
-  // vendido por outro vendedor (cliente não constava no mapa, mesmo
-  // tendo telefone cadastrado) — mesmo bug já corrigido antes pro card
-  // "Cliente de alto valor sumindo" (ver getClientesValorGeral).
+  // Telefone direto do cadastro de cada cliente da lista (11/12/2026).
+  // Antes vinha da lista geral de clientes, que o app baixava inteira só
+  // pra isso; a lista por vendedor não servia porque o antibiótico pode
+  // ter sido vendido por outro vendedor (achado 10/08/2026).
+  const [telefones, setTelefones] = useState<Record<number, string | null>>({});
+  const codigosAntibiotico = [
+    ...new Set(antimicrobianos.map((r) => r.codigoCliente).filter((c): c is number => c != null)),
+  ]
+    .sort((a, b) => a - b)
+    .join(',');
+  useEffect(() => {
+    if (!codigosAntibiotico) return;
+    let cancelado = false;
+    repository
+      .getTelefonesClientes(codigosAntibiotico.split(',').map(Number))
+      .then((mapa) => {
+        if (!cancelado) setTelefones(mapa);
+      })
+      .catch(() => {});
+    return () => {
+      cancelado = true;
+    };
+  }, [codigosAntibiotico]);
+
   const antibioticosPorCliente = useMemo(() => {
-    const clientesPorCodigo = new Map(clientesValorGeral.map((c) => [c.codigo, c]));
     const porChave = new Map<
       string,
       { codigoCliente: number; codigoProduto: number; nomeCliente: string; nomeProduto: string; telefone: string | null; dias: number }
@@ -758,13 +814,13 @@ export function AlertasScreen() {
         codigoProduto: r.codigoProduto,
         nomeCliente: r.nomeCliente,
         nomeProduto: r.nomeProduto,
-        telefone: clientesPorCodigo.get(r.codigoCliente)?.telefone ?? null,
+        telefone: telefones[r.codigoCliente] ?? null,
         dias,
       });
     }
     return Array.from(porChave.values());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [antimicrobianos, clientesValorGeral]);
+  }, [antimicrobianos, telefones]);
 
   const antibioticosRecentes = useMemo(
     () =>
@@ -793,21 +849,17 @@ export function AlertasScreen() {
   // Alertas. Assim que o contato otimista entra em `contatos`
   // (registrarContatoAlerta), o item some de antibioticosExpirados e o
   // efeito não dispara de novo pra ele.
+  // Só com vendas E contatos vindos do banco nesta abertura: com a tela
+  // preenchendo aos poucos (11/12/2026), as vendas podem chegar antes dos
+  // contatos, e aí tudo pareceria "não contatado".
+  const podeExpirarAntibiotico = frescas.has('antimicrobianos') && frescas.has('contatos');
   useEffect(() => {
-    if (!profile || antibioticosExpirados.length === 0) return;
+    if (!profile || !podeExpirarAntibiotico || antibioticosExpirados.length === 0) return;
     for (const a of antibioticosExpirados) {
       registrarContatoAlerta('antibiotico', a.codigoCliente, 'nao_contatado', a.codigoProduto);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [antibioticosExpirados, profile]);
-
-  if (loading) {
-    return (
-      <View style={styles.center}>
-        <LoadingFarmacia />
-      </View>
-    );
-  }
+  }, [antibioticosExpirados, profile, podeExpirarAntibiotico]);
 
   const cards: AlertaCardInfo[] = [
     { chave: 'uso_continuo', emoji: '🔁', titulo: 'Hora de recomprar (uso contínuo)', contagem: usoContinuoAtrasado.length, cor: '#9333ea' },
@@ -859,6 +911,14 @@ export function AlertasScreen() {
     },
   ];
 
+  // Grava os números depois de uma carga completa sem falha (e de novo
+  // quando um contato muda algum deles).
+  const contagensTexto = JSON.stringify(Object.fromEntries(cards.map((c) => [c.chave, c.contagem])));
+  useEffect(() => {
+    if (!profile || cargasCompletas === 0) return;
+    AsyncStorage.setItem(chaveContagens(profile.id), contagensTexto).catch(() => {});
+  }, [cargasCompletas, contagensTexto, profile]);
+
   const aoClicarCard = (chave: string) => {
     if (chave === 'uso_continuo') {
       navigation.navigate('MeusClientes', { apenasRecompra: true });
@@ -881,7 +941,10 @@ export function AlertasScreen() {
       contentContainerStyle={expandido ? styles.containerContentComFab : undefined}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
     >
-      <Text style={styles.subtitle}>Oportunidades de contato e pontos de atenção, atualizados a cada dado novo.</Text>
+      <View style={styles.subtitleLinha}>
+        <Text style={[styles.subtitle, styles.flex]}>Oportunidades de contato e pontos de atenção, atualizados a cada dado novo.</Text>
+        {atualizando && !refreshing && <ActivityIndicator size="small" color={colors.textMuted} />}
+      </View>
       {falhas.length > 0 && (
         <Text style={styles.avisoFalha}>
           Não carregou: {falhas.join(', ')}. Puxe a tela pra baixo pra tentar de novo.
@@ -889,22 +952,34 @@ export function AlertasScreen() {
       )}
 
       <View style={styles.grid}>
-        {cards.map((c) => (
-          <Pressable
-            key={c.chave}
-            style={[styles.cardAlerta, expandido === c.chave && styles.cardAlertaAtivo]}
-            onPress={() => aoClicarCard(c.chave)}
-          >
-            <View style={[styles.cardAccent, { backgroundColor: c.cor }]} />
-            <View style={styles.cardTextos}>
-              <Text style={styles.cardContagem}>{c.contagem}</Text>
-              <Text style={styles.cardTitulo}>{c.titulo}</Text>
-            </View>
-          </Pressable>
-        ))}
+        {cards.map((c) => {
+          const pronto = cardPronto(c.chave);
+          return (
+            <Pressable
+              key={c.chave}
+              style={[styles.cardAlerta, expandido === c.chave && styles.cardAlertaAtivo]}
+              onPress={() => aoClicarCard(c.chave)}
+            >
+              <View style={[styles.cardAccent, { backgroundColor: c.cor }]} />
+              <View style={styles.cardTextos}>
+                {/* número da última vez, apagado, até chegar o atual */}
+                <Text style={[styles.cardContagem, !pronto && styles.cardContagemAntiga]}>
+                  {pronto ? c.contagem : contagensSalvas[c.chave] ?? '…'}
+                </Text>
+                <Text style={styles.cardTitulo}>{c.titulo}</Text>
+              </View>
+            </Pressable>
+          );
+        })}
       </View>
 
-      {expandido === 'carteira_clientes' && (
+      {expandido != null && !cardPronto(expandido) && (
+        <Card>
+          <ActivityIndicator style={{ marginVertical: 12 }} />
+        </Card>
+      )}
+
+      {mostrar('carteira_clientes') && (
         <Card>
           <Text style={styles.listaTitulo}>Carteira de clientes</Text>
           {profile?.role === 'gestor' ? (
@@ -959,7 +1034,7 @@ export function AlertasScreen() {
         </Card>
       )}
 
-      {expandido === 'meta_risco' && (
+      {mostrar('meta_risco') && (
         <Card>
           <Text style={styles.listaTitulo}>
             Abaixo do ritmo esperado ({Math.round(percentualMesDecorrido)}% do mês já passou)
@@ -982,7 +1057,7 @@ export function AlertasScreen() {
         </Card>
       )}
 
-      {expandido === 'sem_comprador' && (
+      {mostrar('sem_comprador') && (
         <Card>
           <Text style={styles.listaTitulo}>Venda sem identificação real do comprador (desde julho/2026)</Text>
           <Text style={styles.listaSubtitulo}>
@@ -1028,7 +1103,7 @@ export function AlertasScreen() {
         </Card>
       )}
 
-      {expandido === 'alto_valor_sumindo' && (
+      {mostrar('alto_valor_sumindo') && (
         <Card>
           <Text style={styles.listaTitulo}>
             Clientes de alto valor sem comprar há {CLIENTE_SUMIU_DIAS} a {CLIENTE_SUMIU_MAX_DIAS} dias
@@ -1058,7 +1133,7 @@ export function AlertasScreen() {
         </Card>
       )}
 
-      {expandido === 'antibiotico' && (
+      {mostrar('antibiotico') && (
         <Card>
           <Text style={styles.listaTitulo}>Antibiótico vendido nos últimos {ANTIBIOTICO_DIAS} dias</Text>
           <Text style={styles.listaSubtitulo}>
@@ -1086,7 +1161,7 @@ export function AlertasScreen() {
         </Card>
       )}
 
-      {expandido === 'promocao' && (
+      {mostrar('promocao') && (
         <>
           {alertasPromocao.length === 0 ? (
             <Card>
@@ -1146,7 +1221,7 @@ export function AlertasScreen() {
         </>
       )}
 
-      {expandido === 'venda_adicional' && (
+      {mostrar('venda_adicional') && (
         <>
           {campanhasVendaAdicionalAtivas.length === 0 ? (
             <Card>
@@ -1295,6 +1370,8 @@ const styles = StyleSheet.create({
     elevation: 5,
   },
   fabTexto: { color: colors.white, fontWeight: '700', fontSize: 13 },
+  subtitleLinha: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  flex: { flex: 1 },
   subtitle: { fontSize: 13, color: colors.textSecondary, marginBottom: 16, lineHeight: 18 },
   avisoFalha: { fontSize: 12, color: colors.red, marginTop: -8, marginBottom: 12, lineHeight: 17 },
   empty: { color: colors.textSecondary },
@@ -1318,6 +1395,7 @@ const styles = StyleSheet.create({
   cardAccent: { width: 5, alignSelf: 'stretch', borderRadius: 2, marginRight: 12 },
   cardTextos: { flexShrink: 1 },
   cardContagem: { fontSize: 24, fontWeight: '700', color: colors.textPrimary },
+  cardContagemAntiga: { color: colors.textMuted },
   cardTitulo: { fontSize: 12.5, color: colors.textSecondary, marginTop: 3, lineHeight: 16 },
   listaTitulo: { fontSize: 13, fontWeight: '600', color: colors.textPrimary, marginBottom: 4 },
   voltar: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },

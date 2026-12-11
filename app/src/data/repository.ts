@@ -128,6 +128,14 @@ export interface DataRepository {
   // por vendedor; reaproveitar getClientesDoVendedor ali fazia cliente
   // que comprou recente com OUTRO vendedor entrar como "sumindo").
   getClientesValorGeral(profile: Profile): Promise<ClienteDoVendedor[]>;
+  // Só os candidatos do card "Cliente de alto valor sumindo" (top 25%,
+  // 60–180 dias sem comprar, 2+ compras — lib/resgate.ts), calculados no
+  // banco: antes o app baixava os ~7.800 clientes pra achar algumas
+  // dezenas (11/12/2026). Grupo de controle e contato recente: na tela.
+  getClientesAltoValorSumindo(profile: Profile): Promise<ClienteDoVendedor[]>;
+  // Telefone (celular, senão fixo) de clientes específicos — card de
+  // antibiótico, que antes tirava o telefone da lista geral de clientes.
+  getTelefonesClientes(codigosClientes: number[]): Promise<Record<number, string | null>>;
   // Produto que cada cliente mais comprou, sem receita/sacola/taxa (card
   // "Cliente de alto valor sumindo") — codigoCliente -> nome do produto.
   getProdutoPreferidoClientes(codigosClientes: number[]): Promise<Record<number, string>>;
@@ -164,7 +172,9 @@ export interface DataRepository {
   // Base dos filtros de resgate ("Uso contínuo" + categoria/produto)
   // da tela "Meus clientes" — 1 linha por (cliente, produto), só das
   // vendas do vendedor logado.
-  getProdutosRecorrentesDoVendedor(profile: Profile): Promise<ProdutoRecorrenteCliente[]>;
+  // apenasAtrasados: só o que já passou da recompra prevista (card de
+  // Alertas, que só mostra a contagem: ~200 linhas em vez de ~12 mil).
+  getProdutosRecorrentesDoVendedor(profile: Profile, apenasAtrasados?: boolean): Promise<ProdutoRecorrenteCliente[]>;
   // Mesma base, mas agregada por cliente somando QUALQUER vendedor —
   // usada pelos mesmos filtros na tela "Cliente para resgate", que
   // mostra todo cliente pra qualquer vendedor agir (não só o próprio).
