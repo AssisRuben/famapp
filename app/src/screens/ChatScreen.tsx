@@ -1098,7 +1098,7 @@ function Conversa({
           desabilitado={executando}
           aoTocar={marcarAtendimento}
         />
-        {conversa.situacao === 'aberta' && <Botao rotulo="Resolver" desabilitado={executando} aoTocar={resolver} />}
+        {conversa.situacao === 'aberta' && <Botao rotulo="Resolvido"desabilitado={executando} aoTocar={resolver} />}
       </View>
 
       {erro && <Text style={styles.avisoConexao}>Não foi possível carregar as mensagens: {erro}</Text>}

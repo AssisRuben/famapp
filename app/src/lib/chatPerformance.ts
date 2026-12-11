@@ -103,7 +103,7 @@ export function metricasChat(limiteMin: number, repasseMin: number | null): Metr
     },
     {
       chave: 'resolvidas', grupo: 'Fechamento', rotulo: 'Conversas resolvidas', curto: 'Resolvidas', principal: true,
-      ajuda: 'Quantas vezes tocou em Resolver.', valor: (l) => l.resolvidas, formatar: inteiro,
+      ajuda: 'Quantas vezes tocou em Resolvido.', valor: (l) => l.resolvidas, formatar: inteiro,
     },
     {
       chave: 'reabertas', grupo: 'Fechamento', rotulo: 'Reabertas em até 24 h', curto: 'Reabertas',
