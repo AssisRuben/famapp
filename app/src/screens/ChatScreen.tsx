@@ -88,7 +88,7 @@ const PAGINA_MENSAGENS = 50;
 const VISIBILIDADE = { itemVisiblePercentThreshold: 50 };
 const SEM_MENSAGENS: MensagemChat[] = [];
 
-type Filtro = 'esperando' | 'fila' | 'minhas' | 'todas';
+type Filtro = 'fila' | 'minhas' | 'todas';
 
 function formatarTelefone(telefone: string | null): string {
   if (!telefone) return 'Número não informado';
@@ -377,7 +377,6 @@ export function ChatScreen() {
       return porRecentes(a, b);
     };
     return conversas.filter((c) => {
-      if (filtro === 'esperando' && !esperando(c)) return false;
       if (filtro === 'fila' && !naFila(c)) return false;
       if (filtro === 'minhas' && !minha(c)) return false;
       if (!termo) return true;
@@ -398,10 +397,11 @@ export function ChatScreen() {
 
   // Todos os números contam a mesma coisa: cliente sem resposta (zera ao
   // responder/resolver). Antes "Fila" e "Minhas" contavam não lidas e a
-  // Wanessa achava confuso (10/12/2026).
-  const filtros: { chave: Filtro; rotulo: string; total: number | null }[] = [
-    { chave: 'todas', rotulo: 'Todas', total: null },
-    { chave: 'esperando', rotulo: 'Sem resposta', total: conversas.filter(esperando).length },
+  // Wanessa achava confuso (10/12/2026). O filtro "Sem resposta" saiu
+  // (11/12/2026): a lista já põe quem espera no topo, então ele repetia
+  // "Todas"; o total da loja passou para "Todas".
+  const filtros: { chave: Filtro; rotulo: string; total: number }[] = [
+    { chave: 'todas', rotulo: 'Todas', total: conversas.filter(esperando).length },
     { chave: 'fila', rotulo: 'Sem dono', total: conversas.filter((c) => naFila(c) && esperando(c)).length },
     { chave: 'minhas', rotulo: 'Minhas', total: conversas.filter((c) => minha(c) && esperando(c)).length },
   ];
@@ -490,11 +490,9 @@ export function ChatScreen() {
             <Text style={styles.vazio}>
               {busca.trim()
                 ? 'Nenhuma conversa encontrada.'
-                : filtro === 'esperando'
-                  ? 'Nenhum cliente sem resposta.'
-                  : filtro === 'fila'
-                    ? 'Nenhuma conversa sem dono.'
-                    : 'Nenhuma conversa aqui.'}
+                : filtro === 'fila'
+                  ? 'Nenhuma conversa sem dono.'
+                  : 'Nenhuma conversa aqui.'}
             </Text>
           }
           renderItem={({ item: c }) => (
@@ -1090,13 +1088,6 @@ function Conversa({
             rotulo="Assumir"
             desabilitado={executando}
             aoTocar={() => executar('Não foi possível assumir', () => repository.assumirConversaChat(conversa.id))}
-          />
-        )}
-        {conversa.responsavelId != null && (
-          <Botao
-            rotulo="Passar adiante"
-            desabilitado={executando}
-            aoTocar={() => executar('Não foi possível passar adiante', () => repository.liberarConversaChat(conversa.id))}
           />
         )}
         {conversa.situacao === 'aberta' && !conversa.naoAtendimento && (

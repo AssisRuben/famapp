@@ -2139,10 +2139,6 @@ class MockRepository implements DataRepository {
     this.alterarConversaChat(conversaId, { responsavelId: 'mock', nomeResponsavel: 'Você', situacao: 'aberta' });
   }
 
-  async liberarConversaChat(conversaId: string): Promise<void> {
-    this.alterarConversaChat(conversaId, { responsavelId: null, nomeResponsavel: null });
-  }
-
   async resolverConversaChat(conversaId: string): Promise<void> {
     this.alterarConversaChat(conversaId, {
       situacao: 'resolvida', responsavelId: null, nomeResponsavel: null, naoLidas: 0,

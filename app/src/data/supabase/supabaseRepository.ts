@@ -2560,10 +2560,6 @@ class SupabaseRepository implements DataRepository {
     await this.rpcChat('chat_assumir', { p_conversa: Number(conversaId) });
   }
 
-  async liberarConversaChat(conversaId: string): Promise<void> {
-    await this.rpcChat('chat_liberar', { p_conversa: Number(conversaId) });
-  }
-
   async resolverConversaChat(conversaId: string): Promise<void> {
     await this.rpcChat('chat_resolver', { p_conversa: Number(conversaId) });
   }

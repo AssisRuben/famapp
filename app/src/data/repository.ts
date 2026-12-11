@@ -360,7 +360,6 @@ export interface DataRepository {
   // registrarAcesso: true só quando a pessoa ABRE a conversa (LGPD)
   marcarLidaChat(conversaId: string, registrarAcesso: boolean): Promise<void>;
   assumirConversaChat(conversaId: string): Promise<void>;
-  liberarConversaChat(conversaId: string): Promise<void>;
   // Passa para uma pessoa escolhida (precisa estar em atendimento).
   transferirConversaChat(conversaId: string, paraId: string): Promise<void>;
   getEmAtendimentoChat(): Promise<PessoaEmAtendimento[]>;
