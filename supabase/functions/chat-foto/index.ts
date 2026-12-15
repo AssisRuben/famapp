@@ -13,7 +13,7 @@
 // decide o que cada um pode ver.
 //
 // Segredos (Edge Functions > Secrets):
-//   EVOLUTION_URL  https://automacao-evolution-api.xwew8a.easypanel.host
+//   EVOLUTION_URL  https://evolution.gestaopec.com.br
 //   EVOLUTION_KEY  a mesma apikey da credencial da Evolution no n8n
 // SUPABASE_URL e SUPABASE_ANON_KEY o Supabase já fornece.
 // ============================================================

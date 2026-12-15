@@ -74,7 +74,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "=https://automacao-evolution-api.xwew8a.easypanel.host/chat/findMessages/{{ encodeURIComponent($json.instancia) }}",
+        "url": "=https://evolution.gestaopec.com.br/chat/findMessages/{{ encodeURIComponent($json.instancia) }}",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "evolutionApi",
         "sendBody": true,
@@ -123,7 +123,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "https://automacao-n8n.xwew8a.easypanel.host/webhook/chat-whatsapp-receber",
+        "url": "https://n8n.gestaopec.com.br/webhook/chat-whatsapp-receber",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [

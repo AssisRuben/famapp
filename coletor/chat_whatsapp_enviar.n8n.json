@@ -106,7 +106,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "=https://automacao-evolution-api.xwew8a.easypanel.host/message/sendText/{{ encodeURIComponent($json.instancia) }}",
+        "url": "=https://evolution.gestaopec.com.br/message/sendText/{{ encodeURIComponent($json.instancia) }}",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "evolutionApi",
         "sendBody": true,
@@ -296,7 +296,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "=https://automacao-evolution-api.xwew8a.easypanel.host/message/{{ $json.rota }}/{{ encodeURIComponent($json.instancia) }}",
+        "url": "=https://evolution.gestaopec.com.br/message/{{ $json.rota }}/{{ encodeURIComponent($json.instancia) }}",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "evolutionApi",
         "sendBody": true,
@@ -471,7 +471,7 @@
       ],
       "parameters": {
         "method": "GET",
-        "url": "=https://automacao-evolution-api.xwew8a.easypanel.host/instance/connectionState/{{ encodeURIComponent($json.instancia) }}",
+        "url": "=https://evolution.gestaopec.com.br/instance/connectionState/{{ encodeURIComponent($json.instancia) }}",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "evolutionApi",
         "options": {

@@ -643,7 +643,7 @@ responsável é só etiqueta.
 
    ```sql
    update chat_segredos set
-     n8n_url = 'https://automacao-n8n.xwew8a.easypanel.host/webhook/chat-whatsapp-enviar',
+     n8n_url = 'https://n8n.gestaopec.com.br/webhook/chat-whatsapp-enviar',
      n8n_segredo = 'O_MESMO_SEGREDO';
    ```
 
@@ -657,7 +657,7 @@ responsável é só etiqueta.
    {
      "webhook": {
        "enabled": true,
-       "url": "https://automacao-n8n.xwew8a.easypanel.host/webhook/chat-whatsapp-receber",
+       "url": "https://n8n.gestaopec.com.br/webhook/chat-whatsapp-receber",
        "headers": { "x-chat-secret": "O_MESMO_SEGREDO" },
        "byEvents": false,
        "base64": false,
@@ -857,7 +857,7 @@ Instalar (uma vez):
    `chat-foto`, colar `supabase/functions/chat-foto/index.ts`, deixar
    "Verify JWT" ligado e publicar.
 2. Edge Functions > Secrets: `EVOLUTION_URL` =
-   `https://automacao-evolution-api.xwew8a.easypanel.host` e `EVOLUTION_KEY` =
+   `https://evolution.gestaopec.com.br` e `EVOLUTION_KEY` =
    o token da instância "Farmacia Principal" (Evolution Manager > instância >
    API Key). Se a instância for recriada, o token muda: atualizar aqui.
 3. Publicar o app (OTA).

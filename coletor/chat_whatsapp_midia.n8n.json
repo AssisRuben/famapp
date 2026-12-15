@@ -106,7 +106,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "=https://automacao-evolution-api.xwew8a.easypanel.host/chat/getBase64FromMediaMessage/{{ encodeURIComponent($json.instancia) }}",
+        "url": "=https://evolution.gestaopec.com.br/chat/getBase64FromMediaMessage/{{ encodeURIComponent($json.instancia) }}",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "evolutionApi",
         "sendBody": true,

@@ -107,7 +107,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "=https://automacao-evolution-api.xwew8a.easypanel.host/chat/updateMessage/{{ encodeURIComponent($json.instancia) }}",
+        "url": "=https://evolution.gestaopec.com.br/chat/updateMessage/{{ encodeURIComponent($json.instancia) }}",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "evolutionApi",
         "sendBody": true,
@@ -199,7 +199,7 @@
       ],
       "parameters": {
         "method": "DELETE",
-        "url": "=https://automacao-evolution-api.xwew8a.easypanel.host/chat/deleteMessageForEveryone/{{ encodeURIComponent($json.instancia) }}",
+        "url": "=https://evolution.gestaopec.com.br/chat/deleteMessageForEveryone/{{ encodeURIComponent($json.instancia) }}",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "evolutionApi",
         "sendBody": true,
