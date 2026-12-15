@@ -6,6 +6,11 @@
 //   link  = foto do WhatsApp (o link vence em alguns dias; o app guarda 24 h)
 //   null  = sem foto ou foto escondida
 //   fora da resposta = não deu para consultar agora (o app tenta mais tarde)
+// "motivos" (15/12/2026): para quem ficou sem foto, o que a Evolution
+// respondeu em cada tentativa (o app ignora; serve para olhar no F12).
+//
+// Tenta o telefone (jid) e, sem foto, o id interno do WhatsApp (lid): no
+// WhatsApp novo parte dos contatos só responde pelo lid (15/12/2026).
 //
 // Nada é gravado no banco (decisão do usuário, 05/12/2026: "como o Gmail").
 // A chave da Evolution fica só aqui, nos segredos da função; o app nunca
@@ -13,7 +18,7 @@
 // decide o que cada um pode ver.
 //
 // Segredos (Edge Functions > Secrets):
-//   EVOLUTION_URL  https://automacao-evolution-api.xwew8a.easypanel.host
+//   EVOLUTION_URL  https://evolution.gestaopec.com.br
 //   EVOLUTION_KEY  a mesma apikey da credencial da Evolution no n8n
 // SUPABASE_URL e SUPABASE_ANON_KEY o Supabase já fornece.
 // ============================================================
@@ -34,8 +39,14 @@ function responder(corpo: unknown, status = 200): Response {
   return new Response(JSON.stringify(corpo), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 }
 
-// undefined = falhou (tentar mais tarde); null = não tem foto
-async function buscarFoto(url: string, chave: string, instancia: string, numero: string): Promise<string | null | undefined> {
+interface Tentativa {
+  // undefined = falhou (tentar mais tarde); null = não tem foto
+  foto: string | null | undefined;
+  motivo: string;
+}
+
+async function buscarFoto(url: string, chave: string, instancia: string, numero: string): Promise<Tentativa> {
+  const rotulo = numero.replace(/^(\d{4})\d+(\d{4}@)/, '$1…$2');
   try {
     const resposta = await fetch(`${url}/chat/fetchProfilePictureUrl/${encodeURIComponent(instancia)}`, {
       method: 'POST',
@@ -43,14 +54,23 @@ async function buscarFoto(url: string, chave: string, instancia: string, numero:
       body: JSON.stringify({ number: numero }),
       signal: AbortSignal.timeout(TEMPO_LIMITE_MS),
     });
+    const texto = await resposta.text();
+    const motivo = `${rotulo} HTTP ${resposta.status}: ${texto.slice(0, 200)}`;
     // 4xx: número que o WhatsApp não reconhece; tratar como sem foto
-    if (resposta.status >= 400 && resposta.status < 500 && resposta.status !== 401 && resposta.status !== 429) return null;
-    if (!resposta.ok) return undefined;
-    const dados = await resposta.json();
-    const foto = dados?.profilePictureUrl;
-    return typeof foto === 'string' && foto.startsWith('https://') ? foto : null;
-  } catch {
-    return undefined;
+    if (resposta.status >= 400 && resposta.status < 500 && resposta.status !== 401 && resposta.status !== 429) {
+      return { foto: null, motivo };
+    }
+    if (!resposta.ok) return { foto: undefined, motivo };
+    let dados: any = null;
+    try {
+      dados = JSON.parse(texto);
+    } catch {
+      // segue: sem foto
+    }
+    const foto = dados?.profilePictureUrl ?? dados?.data?.profilePictureUrl ?? dados?.profilePicUrl;
+    return { foto: typeof foto === 'string' && foto.startsWith('https://') ? foto : null, motivo };
+  } catch (e) {
+    return { foto: undefined, motivo: `${rotulo} ${e instanceof Error ? e.message : 'falhou'}` };
   }
 }
 
@@ -89,16 +109,32 @@ Deno.serve(async (req) => {
   const instancia: string | null = config.data?.instancia ?? null;
   if (!instancia) return responder({ fotos: {} });
 
-  // mesmo número que o envio usa (chat_reivindicar_envios)
-  const fila = (conversas.data ?? []).map((c) => ({ id: String(c.id), numero: (c.jid ?? c.lid) as string }));
+  // primeiro o mesmo número que o envio usa (chat_reivindicar_envios)
+  const fila = (conversas.data ?? []).map((c) => ({
+    id: String(c.id),
+    numeros: [c.jid, c.lid].filter((n): n is string => typeof n === 'string' && n.length > 0),
+  }));
   const fotos: Record<string, string | null> = {};
+  const motivos: Record<string, string[]> = {};
   await Promise.all(
     Array.from({ length: SIMULTANEAS }, async () => {
       for (let c = fila.shift(); c; c = fila.shift()) {
-        const foto = await buscarFoto(evolutionUrl, evolutionKey, instancia, c.numero);
-        if (foto !== undefined) fotos[c.id] = foto;
+        let resultado: string | null | undefined = null;
+        const vistos: string[] = [];
+        for (const numero of c.numeros) {
+          const t = await buscarFoto(evolutionUrl, evolutionKey, instancia, numero);
+          vistos.push(t.motivo);
+          // erro numa tentativa e "sem foto" na outra: tenta de novo mais tarde
+          if (t.foto === undefined) resultado = undefined;
+          else if (t.foto) {
+            resultado = t.foto;
+            break;
+          }
+        }
+        if (resultado !== undefined) fotos[c.id] = resultado;
+        if (!resultado) motivos[c.id] = vistos;
       }
     })
   );
-  return responder({ fotos });
+  return responder({ fotos, motivos });
 });

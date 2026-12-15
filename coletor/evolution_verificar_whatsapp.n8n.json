@@ -73,7 +73,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "https://automacao-evolution-api.xwew8a.easypanel.host/chat/whatsappNumbers/Assis%20Rubens",
+        "url": "https://evolution.gestaopec.com.br/chat/whatsappNumbers/Assis%20Rubens",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,

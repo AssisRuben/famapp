@@ -74,7 +74,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "https://automacao-n8n.xwew8a.easypanel.host/webhook/chat-whatsapp-receber",
+        "url": "https://n8n.gestaopec.com.br/webhook/chat-whatsapp-receber",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -125,7 +125,7 @@
       ],
       "parameters": {
         "method": "GET",
-        "url": "=https://automacao-evolution-api.xwew8a.easypanel.host/webhook/find/{{ encodeURIComponent($('Ler configuração').first().json.instancia) }}",
+        "url": "=https://evolution.gestaopec.com.br/webhook/find/{{ encodeURIComponent($('Ler configuração').first().json.instancia) }}",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "evolutionApi",
         "options": {
@@ -171,12 +171,12 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "=https://automacao-evolution-api.xwew8a.easypanel.host/webhook/set/{{ encodeURIComponent($('Ler configuração').first().json.instancia) }}",
+        "url": "=https://evolution.gestaopec.com.br/webhook/set/{{ encodeURIComponent($('Ler configuração').first().json.instancia) }}",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "evolutionApi",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ webhook: { enabled: true, url: 'https://automacao-n8n.xwew8a.easypanel.host/webhook/chat-whatsapp-receber', headers: { 'x-chat-secret': $('Ler configuração').first().json.n8n_segredo }, byEvents: false, base64: false, events: ['MESSAGES_UPSERT', 'MESSAGES_UPDATE', 'CONNECTION_UPDATE'] } }) }}",
+        "jsonBody": "={{ JSON.stringify({ webhook: { enabled: true, url: 'https://n8n.gestaopec.com.br/webhook/chat-whatsapp-receber', headers: { 'x-chat-secret': $('Ler configuração').first().json.n8n_segredo }, byEvents: false, base64: false, events: ['MESSAGES_UPSERT', 'MESSAGES_UPDATE', 'CONNECTION_UPDATE'] } }) }}",
         "options": {
           "timeout": 20000,
           "response": {
@@ -205,7 +205,7 @@
       ],
       "parameters": {
         "method": "GET",
-        "url": "=https://automacao-evolution-api.xwew8a.easypanel.host/webhook/find/{{ encodeURIComponent($('Ler configuração').first().json.instancia) }}",
+        "url": "=https://evolution.gestaopec.com.br/webhook/find/{{ encodeURIComponent($('Ler configuração').first().json.instancia) }}",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "evolutionApi",
         "options": {
@@ -237,7 +237,7 @@
       "parameters": {
         "language": "javaScript",
         "mode": "runOnceForAllItems",
-        "jsCode": "function corpo(r) {\n  const t = r.data ?? r.body;\n  if (t && typeof t === 'object') return t;\n  try { return JSON.parse(t) ?? {}; } catch { return {}; }\n}\nconst r = $input.first().json ?? {};\nconst http = Number(r.statusCode ?? 0);\nconst w = corpo(r).webhook ?? corpo(r);\nconst segredo = $('Ler configuração').first().json.n8n_segredo;\nconst cab = w.headers ?? {};\nconst saida = {\n  ligado: http === 200 && w.enabled === true && w.url === 'https://automacao-n8n.xwew8a.easypanel.host/webhook/chat-whatsapp-receber' && (w.events ?? []).includes('MESSAGES_UPSERT')\n    && cab['x-chat-secret'] === segredo && (w.webhookByEvents ?? w.byEvents) !== true,\n  http_gravacao: Number($('Ligar webhook').first().json.statusCode ?? 0),\n  http_conferencia: http,\n  url: w.url ?? null,\n  ativo: w.enabled ?? null,\n  eventos: (w.events ?? []).join(', '),\n  segredo_gravado: cab['x-chat-secret'] === segredo,\n  url_anterior: $('Pode ligar?').first().json.url_anterior,\n};\nreturn [{ json: saida }];"
+        "jsCode": "function corpo(r) {\n  const t = r.data ?? r.body;\n  if (t && typeof t === 'object') return t;\n  try { return JSON.parse(t) ?? {}; } catch { return {}; }\n}\nconst r = $input.first().json ?? {};\nconst http = Number(r.statusCode ?? 0);\nconst w = corpo(r).webhook ?? corpo(r);\nconst segredo = $('Ler configuração').first().json.n8n_segredo;\nconst cab = w.headers ?? {};\nconst saida = {\n  ligado: http === 200 && w.enabled === true && w.url === 'https://n8n.gestaopec.com.br/webhook/chat-whatsapp-receber' && (w.events ?? []).includes('MESSAGES_UPSERT')\n    && cab['x-chat-secret'] === segredo && (w.webhookByEvents ?? w.byEvents) !== true,\n  http_gravacao: Number($('Ligar webhook').first().json.statusCode ?? 0),\n  http_conferencia: http,\n  url: w.url ?? null,\n  ativo: w.enabled ?? null,\n  eventos: (w.events ?? []).join(', '),\n  segredo_gravado: cab['x-chat-secret'] === segredo,\n  url_anterior: $('Pode ligar?').first().json.url_anterior,\n};\nreturn [{ json: saida }];"
       }
     }
   ],
