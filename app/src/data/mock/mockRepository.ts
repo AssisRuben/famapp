@@ -6,6 +6,7 @@ import {
   CampanhaComplementar,
   FerramentaAgente,
   MensagemAgente,
+  RegraAgente,
   ProdutoComVenda,
   CampanhaVendaAdicional,
   ChecklistItemStatus,
@@ -1263,6 +1264,38 @@ class MockRepository implements DataRepository {
       role: 'assistant',
       content: 'O assistente de promoções só funciona conectado ao Supabase (modo de demonstração não chama a OpenAI).',
     });
+  }
+
+  // Regras da casa só na memória, no modo de demonstração.
+  private regrasAgente: RegraAgente[] = [];
+
+  async getRegrasAgente(): Promise<RegraAgente[] | null> {
+    return delay([...this.regrasAgente]);
+  }
+
+  async criarRegraAgente(texto: string): Promise<RegraAgente> {
+    const limpo = texto.trim();
+    if (limpo.length < 3 || limpo.length > 300) throw new Error('A regra precisa ter de 3 a 300 caracteres.');
+    const regra: RegraAgente = { id: `regra-${Date.now()}`, texto: limpo, ativa: true, criadoEm: new Date().toISOString() };
+    this.regrasAgente = [...this.regrasAgente, regra];
+    return delay(regra);
+  }
+
+  async atualizarRegraAgente(id: string, mudancas: { texto?: string; ativa?: boolean }): Promise<RegraAgente> {
+    const atual = this.regrasAgente.find((r) => r.id === id);
+    if (!atual) throw new Error('Regra não encontrada.');
+    const nova: RegraAgente = {
+      ...atual,
+      ...(mudancas.texto !== undefined ? { texto: mudancas.texto.trim() } : {}),
+      ...(mudancas.ativa !== undefined ? { ativa: mudancas.ativa } : {}),
+    };
+    this.regrasAgente = this.regrasAgente.map((r) => (r.id === id ? nova : r));
+    return delay(nova);
+  }
+
+  async removerRegraAgente(id: string): Promise<void> {
+    this.regrasAgente = this.regrasAgente.filter((r) => r.id !== id);
+    return delay(undefined);
   }
 
   async sugerirProdutosCampanha(_profile: Profile, params: SugestaoCampanhaParams): Promise<ProdutoElegibilidade[]> {

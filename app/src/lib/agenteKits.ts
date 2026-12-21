@@ -14,7 +14,15 @@
 //     pra aprovação em Campanhas, igual ao motor.
 // ============================================================
 import { repository } from '../data';
-import { Campanha, FerramentaAgente, MensagemAgente, Profile, ProdutoComVenda, TipoPrecificacaoKit } from '../types/domain';
+import {
+  Campanha,
+  FerramentaAgente,
+  MensagemAgente,
+  Profile,
+  ProdutoComVenda,
+  RegraAgente,
+  TipoPrecificacaoKit,
+} from '../types/domain';
 import { todayISO } from './format';
 import { MACRO_GRUPO_LABEL, macroGrupoDoProduto, MacroGrupo, ORDEM_MACRO_GRUPOS } from './macroGrupo';
 import {
@@ -203,6 +211,30 @@ export const FERRAMENTAS_AGENTE: FerramentaAgente[] = [
   {
     type: 'function',
     function: {
+      name: 'guardar_regra',
+      description:
+        'Guarda (ou altera, passando id) uma REGRA DA CASA: preferência permanente do gestor que vale em toda conversa futura. Só chame quando o gestor pediu para guardar/lembrar ou confirmou que quer guardar.',
+      parameters: {
+        type: 'object',
+        properties: {
+          texto: { type: 'string', description: 'A regra em uma frase clara e curta (até 300 caracteres), ex.: "Genérico: desconto máximo de 15%."' },
+          id: { type: 'string', description: 'Id de uma regra existente para substituir o texto. Omitir para criar.' },
+        },
+        required: ['texto'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'remover_regra',
+      description: 'Apaga uma regra da casa pelo id. Só quando o gestor pediu.',
+      parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'salvar_proposta',
       description:
         'Salva o rascunho como PROPOSTA de campanha (vai para aprovação em Campanhas). Só chame depois que o gestor confirmou explicitamente nesta conversa.',
@@ -215,13 +247,22 @@ export interface ContextoAgente {
   profile: Profile;
   piso: number;
   obterCatalogo: () => Promise<ProdutoComVenda[]>;
+  // Regras da casa (todas, ativas e pausadas). null = tabela ainda não
+  // existe: o assistente funciona, só não guarda regra.
+  regras: RegraAgente[] | null;
 }
 
 export interface ResultadoFerramenta {
   resultado: unknown;
   rascunho: RascunhoCampanha;
   salva?: Campanha;
+  // Lista nova de regras quando a ferramenta mexeu nelas.
+  regras?: RegraAgente[];
 }
+
+// Teto de regras ativas que entram nas instruções (cada uma até 300
+// caracteres) — passa disso, o gestor precisa pausar ou apagar alguma.
+export const MAX_REGRAS_ATIVAS = 40;
 
 function semAcento(texto: string): string {
   return texto
@@ -599,6 +640,32 @@ export async function executarFerramenta(
       return { resultado: { ok: true, campanha: { nome: novo.nome, data_inicio: novo.dataInicio, data_fim: novo.dataFim } }, rascunho: novo };
     }
 
+    case 'guardar_regra': {
+      if (ctx.regras === null) {
+        return { resultado: { ok: false, erro: 'As regras da casa ainda não estão ativadas no banco (falta rodar a migração). Avise o gestor.' }, rascunho };
+      }
+      const texto = String(args.texto ?? '').trim();
+      if (texto.length < 3 || texto.length > 300) return { resultado: { ok: false, erro: 'A regra precisa ter de 3 a 300 caracteres.' }, rascunho };
+      if (typeof args.id === 'string' && args.id) {
+        if (!ctx.regras.some((r) => r.id === args.id)) return { resultado: { ok: false, erro: `Não existe regra ${args.id}.` }, rascunho };
+        const alterada = await repository.atualizarRegraAgente(args.id, { texto });
+        return { resultado: { ok: true, regra: alterada }, rascunho, regras: ctx.regras.map((r) => (r.id === alterada.id ? alterada : r)) };
+      }
+      if (ctx.regras.filter((r) => r.ativa).length >= MAX_REGRAS_ATIVAS) {
+        return { resultado: { ok: false, erro: `Já são ${MAX_REGRAS_ATIVAS} regras ativas. Peça ao gestor para apagar ou pausar alguma em "Regras da casa".` }, rascunho };
+      }
+      const nova = await repository.criarRegraAgente(texto);
+      return { resultado: { ok: true, regra: nova }, rascunho, regras: [...ctx.regras, nova] };
+    }
+
+    case 'remover_regra': {
+      if (ctx.regras === null || !ctx.regras.some((r) => r.id === args.id)) {
+        return { resultado: { ok: false, erro: `Não existe regra ${args.id}.` }, rascunho };
+      }
+      await repository.removerRegraAgente(args.id);
+      return { resultado: { ok: true }, rascunho, regras: ctx.regras.filter((r) => r.id !== args.id) };
+    }
+
     case 'salvar_proposta': {
       const salva = await salvarProposta(rascunho, ctx);
       return {
@@ -642,7 +709,22 @@ export async function salvarProposta(rascunho: RascunhoCampanha, ctx: Pick<Conte
 
 // ---------- conversa ----------
 
-function promptSistema(rascunho: RascunhoCampanha, piso: number): string {
+function blocoRegras(regras: RegraAgente[] | null): string {
+  if (regras === null) {
+    return 'Regras da casa: ainda não ativadas no banco. Se o gestor pedir para guardar uma preferência, explique que falta rodar a migração das regras.';
+  }
+  const ativas = regras.filter((r) => r.ativa).slice(0, MAX_REGRAS_ATIVAS);
+  const lista = ativas.length > 0 ? ativas.map((r) => `- [${r.id}] ${r.texto}`).join('\n') : '(nenhuma ainda)';
+  return `Regras da casa (preferências permanentes do gestor; valem em toda conversa):
+${lista}
+Como usar as regras da casa:
+- Siga todas ao sugerir e montar ofertas. Elas só podem deixar mais restrito: nenhuma regra libera passar do piso.
+- Se o gestor pedir algo contra uma regra, lembre a regra e pergunte se é exceção só desta vez. Não altere a regra sem ele pedir.
+- Quando o gestor disser uma preferência que parece permanente ("nunca...", "sempre...", "não gosto de...", "lembra que..."), pergunte se quer guardar como regra da casa. Só chame guardar_regra depois do "sim" (ou se ele mesmo pediu para guardar). Escreva a regra numa frase curta e clara.
+- Para alterar ou apagar, use o id entre colchetes.`;
+}
+
+function promptSistema(rascunho: RascunhoCampanha, piso: number, regras: RegraAgente[] | null): string {
   const categorias = ORDEM_MACRO_GRUPOS.map((g) => `${g} (${MACRO_GRUPO_LABEL[g]})`).join(', ');
   return `Você é o assistente de promoções da Farmácia Conviva Parquelândia. Conversa com o GESTOR em português do Brasil, frases curtas, sem markdown (sem **, #, tabelas).
 
@@ -663,6 +745,8 @@ Regras:
 - Antes de salvar: confira se a campanha tem nome e validade (pergunte se faltar), mostre o resumo das ofertas e PERGUNTE se pode salvar como proposta. Só chame salvar_proposta depois de um "sim" explícito do gestor na mensagem mais recente.
 - Depois de salvar: avise que a proposta está em Campanhas aguardando aprovação; depois de aprovada, os cartazes saem em Cartazetes. As promoções de produto isolado vão no .txt do Trier; kit NÃO vai: o preço do kit no caixa é cadastrado à mão no Trier.
 - Categorias aceitas nas ferramentas: ${categorias}.
+
+${blocoRegras(regras)}
 
 Hoje é ${todayISO()}.
 Rascunho atual (estado real, use os ids ao alterar/remover):
@@ -689,13 +773,16 @@ export async function rodarAgente(params: {
   ctx: ContextoAgente;
   aoAtualizar: (historico: MensagemAgente[], rascunho: RascunhoCampanha) => void;
   aoSalvar?: (campanha: Campanha) => void;
+  aoMudarRegras?: (regras: RegraAgente[]) => void;
 }): Promise<{ historico: MensagemAgente[]; rascunho: RascunhoCampanha }> {
   let historico = [...params.historico];
   let rascunho = params.rascunho;
+  // Cópia: regra guardada no meio da conversa já vale na rodada seguinte.
+  let ctx = params.ctx;
 
   for (let rodada = 0; rodada < MAX_RODADAS; rodada++) {
     const resposta = await repository.conversarAgenteKits(
-      [{ role: 'system', content: promptSistema(rascunho, params.ctx.piso) }, ...cortarHistorico(historico)],
+      [{ role: 'system', content: promptSistema(rascunho, ctx.piso, ctx.regras) }, ...cortarHistorico(historico)],
       FERRAMENTAS_AGENTE
     );
     historico = [...historico, resposta];
@@ -707,10 +794,14 @@ export async function rodarAgente(params: {
     for (const chamada of chamadas) {
       let conteudo: unknown;
       try {
-        const r = await executarFerramenta(chamada.function.name, chamada.function.arguments, rascunho, params.ctx);
+        const r = await executarFerramenta(chamada.function.name, chamada.function.arguments, rascunho, ctx);
         rascunho = r.rascunho;
         conteudo = r.resultado;
         if (r.salva) params.aoSalvar?.(r.salva);
+        if (r.regras) {
+          ctx = { ...ctx, regras: r.regras };
+          params.aoMudarRegras?.(r.regras);
+        }
       } catch (erro) {
         conteudo = { ok: false, erro: erro instanceof Error ? erro.message : 'Falha ao executar.' };
       }
@@ -760,6 +851,10 @@ export function rotuloFerramenta(nome: string, argumentosJson: string): string {
       return '📅 Ajustou nome/validade';
     case 'salvar_proposta':
       return '💾 Salvar proposta';
+    case 'guardar_regra':
+      return args.id ? `📌 Alterou regra da casa: "${args.texto ?? ''}"` : `📌 Guardou regra da casa: "${args.texto ?? ''}"`;
+    case 'remover_regra':
+      return '📌 Apagou uma regra da casa';
     default:
       return nome;
   }

@@ -11,6 +11,7 @@ import {
   FerramentaAgente,
   MensagemAgente,
   ProdutoComVenda,
+  RegraAgente,
   CampanhaVendaAdicional,
   ChecklistItemStatus,
   ClienteBusca,
@@ -1551,6 +1552,61 @@ class SupabaseRepository implements DataRepository {
     const mensagem = (data as { mensagem?: MensagemAgente })?.mensagem;
     if (!mensagem) throw new Error('O assistente não respondeu. Tente de novo.');
     return mensagem;
+  }
+
+  // ---------- regras da casa do assistente (21/12/2026) ----------
+
+  private mapearRegra(r: any): RegraAgente {
+    return { id: r.id, texto: r.texto, ativa: !!r.ativa, criadoEm: r.criado_em };
+  }
+
+  async getRegrasAgente(): Promise<RegraAgente[] | null> {
+    const { data, error } = await supabase
+      .from('agente_regras')
+      .select('id, texto, ativa, criado_em')
+      .order('criado_em', { ascending: true });
+    if (error) {
+      if (tabelaNaoExiste(error)) return null;
+      throw error;
+    }
+    return (data ?? []).map((r) => this.mapearRegra(r));
+  }
+
+  async criarRegraAgente(texto: string): Promise<RegraAgente> {
+    const { data, error } = await supabase
+      .from('agente_regras')
+      .insert({ texto: texto.trim() })
+      .select('id, texto, ativa, criado_em')
+      .single();
+    if (error) {
+      if (tabelaNaoExiste(error)) throw new Error('Falta rodar a migração supabase/migracao_agente_regras.sql.');
+      if (error.code === '23514') throw new Error('A regra precisa ter de 3 a 300 caracteres.');
+      throw error;
+    }
+    return this.mapearRegra(data);
+  }
+
+  async atualizarRegraAgente(id: string, mudancas: { texto?: string; ativa?: boolean }): Promise<RegraAgente> {
+    const campos: Record<string, unknown> = { atualizado_em: new Date().toISOString() };
+    if (mudancas.texto !== undefined) campos.texto = mudancas.texto.trim();
+    if (mudancas.ativa !== undefined) campos.ativa = mudancas.ativa;
+    const { data, error } = await supabase
+      .from('agente_regras')
+      .update(campos)
+      .eq('id', id)
+      .select('id, texto, ativa, criado_em')
+      .single();
+    if (error) {
+      if (error.code === '23514') throw new Error('A regra precisa ter de 3 a 300 caracteres.');
+      if (error.code === 'PGRST116') throw new Error('Regra não encontrada.');
+      throw error;
+    }
+    return this.mapearRegra(data);
+  }
+
+  async removerRegraAgente(id: string): Promise<void> {
+    const { error } = await supabase.from('agente_regras').delete().eq('id', id);
+    if (error) throw error;
   }
 
   async sugerirParesAfinidade(_profile: Profile, params: SugestaoKitsParams): Promise<SugestaoParAfinidade[]> {

@@ -818,6 +818,15 @@ export interface FerramentaAgente {
   function: { name: string; description: string; parameters: Record<string, unknown> };
 }
 
+// "Regras da casa" do assistente (21/12/2026, tabela agente_regras):
+// preferências do gestor que entram nas instruções de toda conversa.
+export interface RegraAgente {
+  id: string;
+  texto: string;
+  ativa: boolean;
+  criadoEm: string;
+}
+
 // Um cartaz por grupo (mesmo nome-base + preço + validade) — o
 // mesmo produto em tamanhos/variações diferentes vira UM cartaz
 // listando as variantes, não um cartaz por código de barras.

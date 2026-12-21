@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -20,7 +21,7 @@ import { alertar, confirmar } from '../lib/alert';
 import { formatBRL, formatDateBR, parseDecimalBR } from '../lib/format';
 import { agruparParaCartazetes } from '../lib/cartazetes';
 import { gerarHtmlPreviaCartaz, PREVIA_PROPORCAO } from '../lib/cartazHtml';
-import { rodarAgente, rotuloFerramenta, salvarProposta } from '../lib/agenteKits';
+import { MAX_REGRAS_ATIVAS, rodarAgente, rotuloFerramenta, salvarProposta } from '../lib/agenteKits';
 import {
   calcularKit,
   campanhaProdutoDe,
@@ -30,7 +31,7 @@ import {
   RascunhoCampanha,
   rascunhoVazio,
 } from '../lib/kitsRascunho';
-import { MensagemAgente, ProdutoComVenda } from '../types/domain';
+import { MensagemAgente, ProdutoComVenda, RegraAgente } from '../types/domain';
 
 // Conversa + rascunho ficam guardados no aparelho: recarregar a página
 // no meio da montagem não perde o trabalho.
@@ -120,6 +121,169 @@ function CardKit({
   );
 }
 
+// "Regras da casa": o gestor vê, escreve, pausa e apaga as preferências
+// que o assistente segue em toda conversa. regras null = migração
+// agente_regras ainda não rodada.
+function RegrasDaCasa({
+  visivel,
+  regras,
+  onFechar,
+  onMudar,
+}: {
+  visivel: boolean;
+  regras: RegraAgente[] | null | undefined;
+  onFechar: () => void;
+  onMudar: (regras: RegraAgente[]) => void;
+}) {
+  const [nova, setNova] = useState('');
+  const [editando, setEditando] = useState<{ id: string; texto: string } | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const ativas = (regras ?? []).filter((r) => r.ativa).length;
+
+  const executar = async (acao: () => Promise<RegraAgente[]>) => {
+    setOcupado(true);
+    try {
+      onMudar(await acao());
+      return true;
+    } catch (e) {
+      alertar('Não deu certo', e instanceof Error ? e.message : 'Tente novamente.');
+      return false;
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  const adicionar = async () => {
+    const texto = nova.trim();
+    if (!regras || texto.length < 3) return;
+    if (ativas >= MAX_REGRAS_ATIVAS) {
+      alertar('Regras demais', `O limite é ${MAX_REGRAS_ATIVAS} regras ativas. Pause ou apague alguma.`);
+      return;
+    }
+    const ok = await executar(async () => [...regras, await repository.criarRegraAgente(texto)]);
+    if (ok) setNova('');
+  };
+
+  const salvarEdicao = async () => {
+    if (!regras || !editando) return;
+    const { id, texto } = editando;
+    const ok = await executar(async () => {
+      const alterada = await repository.atualizarRegraAgente(id, { texto });
+      return regras.map((r) => (r.id === id ? alterada : r));
+    });
+    if (ok) setEditando(null);
+  };
+
+  const alternar = (regra: RegraAgente) => {
+    if (!regras) return;
+    if (!regra.ativa && ativas >= MAX_REGRAS_ATIVAS) {
+      alertar('Regras demais', `O limite é ${MAX_REGRAS_ATIVAS} regras ativas. Pause ou apague alguma.`);
+      return;
+    }
+    executar(async () => {
+      const alterada = await repository.atualizarRegraAgente(regra.id, { ativa: !regra.ativa });
+      return regras.map((r) => (r.id === regra.id ? alterada : r));
+    });
+  };
+
+  const apagar = (regra: RegraAgente) => {
+    if (!regras) return;
+    confirmar('Apagar regra', `Apagar "${regra.texto}"?`, () => {
+      executar(async () => {
+        await repository.removerRegraAgente(regra.id);
+        return regras.filter((r) => r.id !== regra.id);
+      });
+    }, { textoConfirmar: 'Apagar', destrutivo: true });
+  };
+
+  return (
+    <Modal visible={visivel} transparent animationType="fade" onRequestClose={onFechar}>
+      <View style={styles.modalFundo}>
+        <View style={styles.modalCaixa}>
+          <View style={styles.modalTopo}>
+            <Text style={styles.modalTitulo}>📌 Regras da casa</Text>
+            <Pressable onPress={onFechar} hitSlop={8}>
+              <Ionicons name="close" size={22} color={colors.textSecondary} />
+            </Pressable>
+          </View>
+          <Text style={styles.modalDica}>
+            Preferências que o assistente segue em toda conversa, para qualquer gestor. Ele também pode guardar uma regra quando
+            você pedir na conversa ("guarda isso como regra"). Nenhuma regra libera passar do piso de margem.
+          </Text>
+
+          {regras === undefined ? (
+            <ActivityIndicator color={colors.navy} />
+          ) : regras === null ? (
+            <Text style={styles.kitAviso}>
+              As regras ainda não estão ativadas: falta rodar supabase/migracao_agente_regras.sql no Supabase.
+            </Text>
+          ) : (
+            <>
+              <ScrollView style={styles.modalLista} contentContainerStyle={{ gap: 8 }}>
+                {regras.length === 0 && <Text style={styles.vazio}>Nenhuma regra ainda.</Text>}
+                {regras.map((regra) =>
+                  editando?.id === regra.id ? (
+                    <View key={regra.id} style={styles.regraLinha}>
+                      <TextInput
+                        style={[styles.input, { flex: 1 }]}
+                        value={editando.texto}
+                        onChangeText={(texto) => setEditando({ id: regra.id, texto })}
+                        maxLength={300}
+                        multiline
+                        autoFocus
+                      />
+                      <Pressable onPress={salvarEdicao} disabled={ocupado} hitSlop={6}>
+                        <Ionicons name="checkmark" size={22} color={colors.navy} />
+                      </Pressable>
+                      <Pressable onPress={() => setEditando(null)} hitSlop={6}>
+                        <Ionicons name="close" size={20} color={colors.textSecondary} />
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <View key={regra.id} style={[styles.regraLinha, !regra.ativa && styles.regraPausada]}>
+                      <Pressable style={{ flex: 1 }} onPress={() => setEditando({ id: regra.id, texto: regra.texto })}>
+                        <Text style={styles.regraTexto}>
+                          {regra.texto}
+                          {regra.ativa ? '' : ' (pausada)'}
+                        </Text>
+                      </Pressable>
+                      <Pressable onPress={() => alternar(regra)} disabled={ocupado} hitSlop={6}>
+                        <Ionicons name={regra.ativa ? 'pause-circle-outline' : 'play-circle-outline'} size={22} color={colors.navy} />
+                      </Pressable>
+                      <Pressable onPress={() => apagar(regra)} disabled={ocupado} hitSlop={6}>
+                        <Ionicons name="trash-outline" size={19} color={colors.red} />
+                      </Pressable>
+                    </View>
+                  )
+                )}
+              </ScrollView>
+              <View style={styles.regraLinha}>
+                <TextInput
+                  style={[styles.input, { flex: 1 }]}
+                  value={nova}
+                  onChangeText={setNova}
+                  placeholder='Nova regra, ex.: "Genérico: desconto máximo de 15%"'
+                  maxLength={300}
+                  editable={!ocupado}
+                  onSubmitEditing={adicionar}
+                />
+                <Pressable
+                  style={[styles.botaoEnviar, (nova.trim().length < 3 || ocupado) && styles.desabilitado]}
+                  onPress={adicionar}
+                  disabled={nova.trim().length < 3 || ocupado}
+                >
+                  {ocupado ? <ActivityIndicator color={colors.white} size="small" /> : <Ionicons name="add" size={20} color={colors.white} />}
+                </Pressable>
+              </View>
+              <Text style={styles.dica}>Toque no texto para editar. ⏸ pausa sem apagar.</Text>
+            </>
+          )}
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 export function AgenteKitsScreen() {
   const { profile } = useAuth();
   const { width } = useWindowDimensions();
@@ -135,8 +299,27 @@ export function AgenteKitsScreen() {
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [aba, setAba] = useState<'conversa' | 'rascunho'>('conversa');
+  // undefined = ainda carregando; null = tabela não existe.
+  const [regras, setRegras] = useState<RegraAgente[] | null | undefined>(undefined);
+  const [verRegras, setVerRegras] = useState(false);
   const catalogoRef = useRef<Promise<ProdutoComVenda[]> | null>(null);
   const scrollRef = useRef<ScrollView>(null);
+
+  const carregarRegras = useCallback(async (): Promise<RegraAgente[] | null> => {
+    try {
+      const lista = await repository.getRegrasAgente();
+      setRegras(lista);
+      return lista;
+    } catch {
+      // Falha de rede: segue sem regras nesta mensagem, tenta de novo na próxima.
+      setRegras(undefined);
+      return [];
+    }
+  }, []);
+
+  useEffect(() => {
+    if (profile?.role === 'gestor') carregarRegras();
+  }, [profile?.role, carregarRegras]);
 
   useEffect(() => {
     AsyncStorage.getItem(CHAVE_SESSAO)
@@ -183,16 +366,18 @@ export function AgenteKitsScreen() {
     setHistorico(comPergunta);
     rolarProFim();
     try {
+      const regrasAtuais = regras === undefined ? await carregarRegras() : regras;
       await rodarAgente({
         historico: comPergunta,
         rascunho,
-        ctx: { profile, piso, obterCatalogo },
+        ctx: { profile, piso, obterCatalogo, regras: regrasAtuais },
         aoAtualizar: (h, r) => {
           setHistorico(h);
           setRascunho(r);
           rolarProFim();
         },
         aoSalvar: (campanha) => alertar('Proposta salva', `"${campanha.nome}" está em Campanhas, aguardando aprovação.`),
+        aoMudarRegras: setRegras,
       });
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Falha ao falar com o assistente.');
@@ -412,6 +597,20 @@ export function AgenteKitsScreen() {
             editable={!enviando}
           />
         </View>
+        <Pressable
+          style={styles.botaoNova}
+          onPress={() => {
+            setVerRegras(true);
+            carregarRegras();
+          }}
+          disabled={enviando}
+          hitSlop={6}
+        >
+          <Ionicons name="pin-outline" size={16} color={colors.navy} />
+          <Text style={styles.botaoNovaTexto}>
+            Regras da casa{regras ? ` (${regras.filter((r) => r.ativa).length})` : ''}
+          </Text>
+        </Pressable>
         <Pressable style={styles.botaoNova} onPress={novaConversa} disabled={enviando} hitSlop={6}>
           <Ionicons name="refresh" size={16} color={colors.navy} />
           <Text style={styles.botaoNovaTexto}>Nova conversa</Text>
@@ -429,6 +628,13 @@ export function AgenteKitsScreen() {
           ))}
         </View>
       )}
+
+      <RegrasDaCasa
+        visivel={verRegras}
+        regras={regras}
+        onFechar={() => setVerRegras(false)}
+        onMudar={setRegras}
+      />
 
       {largo ? (
         <View style={styles.linha}>
@@ -553,4 +759,23 @@ const styles = StyleSheet.create({
   botaoSalvar: { backgroundColor: colors.navy, borderRadius: 10, paddingVertical: 13, alignItems: 'center', marginTop: 8 },
   botaoSalvarTexto: { color: colors.white, fontWeight: '700', fontSize: 14 },
   dica: { fontSize: 11, color: colors.textMuted, marginTop: 10, lineHeight: 16 },
+  modalFundo: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', alignItems: 'center', justifyContent: 'center', padding: 16 },
+  modalCaixa: { width: '100%', maxWidth: 560, maxHeight: '90%', backgroundColor: colors.background, borderRadius: 14, padding: 16 },
+  modalTopo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  modalTitulo: { fontSize: 17, fontWeight: '700', color: colors.textPrimary },
+  modalDica: { fontSize: 12, color: colors.textSecondary, lineHeight: 17, marginTop: 6, marginBottom: 12 },
+  modalLista: { maxHeight: 360, marginBottom: 10 },
+  regraLinha: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  regraPausada: { opacity: 0.5 },
+  regraTexto: {
+    fontSize: 14,
+    color: colors.textPrimary,
+    lineHeight: 20,
+    backgroundColor: colors.white,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
 });

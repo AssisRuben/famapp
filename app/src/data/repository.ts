@@ -4,6 +4,7 @@ import {
   CampanhaComplementar,
   FerramentaAgente,
   MensagemAgente,
+  RegraAgente,
   ProdutoComVenda,
   CampanhaVendaAdicional,
   ChecklistItemStatus,
@@ -289,6 +290,12 @@ export interface DataRepository {
   // que guarda a chave da OpenAI e só aceita gestor).
   getCatalogoComVenda(profile: Profile): Promise<ProdutoComVenda[]>;
   conversarAgenteKits(mensagens: MensagemAgente[], ferramentas: FerramentaAgente[]): Promise<MensagemAgente>;
+  // Regras da casa do assistente (21/12/2026). getRegrasAgente devolve
+  // null quando a tabela ainda não existe (migração não rodada).
+  getRegrasAgente(): Promise<RegraAgente[] | null>;
+  criarRegraAgente(texto: string): Promise<RegraAgente>;
+  atualizarRegraAgente(id: string, mudancas: { texto?: string; ativa?: boolean }): Promise<RegraAgente>;
+  removerRegraAgente(id: string): Promise<void>;
   getCampanhas(profile: Profile): Promise<Campanha[]>;
   // Fetch dedicado de UMA campanha (edição) — resolve nome/código de
   // barras de verdade, diferente de getCampanhas (lista, mais leve).
