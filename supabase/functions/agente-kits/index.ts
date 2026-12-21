@@ -14,7 +14,13 @@
 //
 // Segredos (Edge Functions > Secrets):
 //   OPENAI_API_KEY  chave da OpenAI
-//   OPENAI_MODEL    opcional; padrão gpt-5-mini
+//   OPENAI_MODEL    opcional; padrão gpt-6.1-terra (o gpt-5-mini foi
+//                   desligado pela OpenAI em 11/12/2026)
+//   OPENAI_REASONING_EFFORT  opcional; padrão none. No /v1/chat/completions
+//                   o gpt-6.1-terra só aceita ferramentas com raciocínio
+//                   "none" — sem mandar, ele usa o padrão dele e recusa.
+//                   Para um modelo sem raciocínio (que rejeita o campo),
+//                   ponha "omitir".
 // SUPABASE_URL e SUPABASE_ANON_KEY o Supabase já fornece.
 // ============================================================
 import { createClient } from 'jsr:@supabase/supabase-js@2';
@@ -24,7 +30,7 @@ const CORS = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
-const MODELO_PADRAO = 'gpt-5-mini';
+const MODELO_PADRAO = 'gpt-6.1-terra';
 // Limites pra não virar um proxy aberto nem uma conta gigante por engano.
 const MAX_MENSAGENS = 120;
 const MAX_FERRAMENTAS = 20;
@@ -42,6 +48,7 @@ Deno.serve(async (req) => {
   const chave = Deno.env.get('OPENAI_API_KEY');
   if (!chave) return responder({ erro: 'Falta o segredo OPENAI_API_KEY da função agente-kits.' }, 500);
   const modelo = Deno.env.get('OPENAI_MODEL') || MODELO_PADRAO;
+  const esforco = (Deno.env.get('OPENAI_REASONING_EFFORT') || 'none').trim();
 
   const autorizacao = req.headers.get('Authorization');
   if (!autorizacao) return responder({ erro: 'Sem login.' }, 401);
@@ -78,6 +85,7 @@ Deno.serve(async (req) => {
       body: JSON.stringify({
         model: modelo,
         messages: mensagens,
+        ...(esforco && esforco !== 'omitir' ? { reasoning_effort: esforco } : {}),
         ...(ferramentas.length > 0 ? { tools: ferramentas, tool_choice: 'auto' } : {}),
       }),
       signal: AbortSignal.timeout(TEMPO_LIMITE_MS),

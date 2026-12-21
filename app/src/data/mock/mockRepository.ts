@@ -1261,7 +1261,7 @@ class MockRepository implements DataRepository {
   async conversarAgenteKits(_mensagens: MensagemAgente[], _ferramentas: FerramentaAgente[]): Promise<MensagemAgente> {
     return delay({
       role: 'assistant',
-      content: 'O assistente de kits só funciona conectado ao Supabase (modo de demonstração não chama a OpenAI).',
+      content: 'O assistente de promoções só funciona conectado ao Supabase (modo de demonstração não chama a OpenAI).',
     });
   }
 

@@ -44,7 +44,8 @@ interface Sessao {
 }
 
 const BOAS_VINDAS =
-  'Oi! Me diga que kit você quer montar — por exemplo "um leve 3 pague 2 de fralda" ou "combos de perfumaria pra essa semana". ' +
+  'Oi! Me diga que promoção você quer montar — por exemplo "10 produtos de perfumaria com desconto entre 10 e 25%", ' +
+  '"protetor solar por R$ 49,90", "um leve 3 pague 2 de fralda" ou "combos de higiene pra essa semana". ' +
   'Eu busco os produtos, calculo preço e margem (sem passar do piso) e, quando você aprovar, salvo como proposta em Campanhas.';
 
 const LARGURA_PREVIA = 200;
@@ -58,7 +59,7 @@ function PreviaKit({ kit, rascunho }: { kit: KitRascunho; rascunho: RascunhoCamp
   if (Platform.OS !== 'web' || !html) return null;
   return (
     <iframe
-      title={`Prévia do kit ${kit.id}`}
+      title={`Prévia do cartaz ${kit.id}`}
       srcDoc={html}
       style={{
         width: LARGURA_PREVIA,
@@ -90,7 +91,7 @@ function CardKit({
   return (
     <View style={styles.cardKit}>
       <View style={styles.linhaTopoKit}>
-        <Text style={styles.kitId}>{kit.id}</Text>
+        <Text style={[styles.kitId, kit.tipo === 'unitario' && styles.kitIdPromocao]}>{kit.id}</Text>
         <Text style={styles.kitNome} numberOfLines={2}>
           {kit.nomeCartaz || kit.produtos.map((p) => p.nome).join(' + ')}
         </Text>
@@ -100,7 +101,9 @@ function CardKit({
       </View>
       <Text style={styles.kitOferta}>{descricaoKitRascunho(kit, rascunho)}</Text>
       <Text style={styles.kitLinha}>
-        {kit.produtos.map((p) => `${p.quantidade}x ${p.nome} (${p.codigo})`).join(' + ')}
+        {kit.tipo === 'unitario'
+          ? `${kit.produtos[0]?.nome} (${kit.produtos[0]?.codigo})`
+          : kit.produtos.map((p) => `${p.quantidade}x ${p.nome} (${p.codigo})`).join(' + ')}
       </Text>
       <Text style={styles.kitLinha}>
         De {formatBRL(c.precoNormal)} por {formatBRL(c.precoKit)} · {c.descontoPct.toLocaleString('pt-BR')}% off
@@ -223,6 +226,15 @@ export function AgenteKitsScreen() {
     });
   };
 
+  const totalPromocoes = rascunho.kits.filter((k) => k.tipo === 'unitario').length;
+  const totalKits = rascunho.kits.length - totalPromocoes;
+  const resumoItens = [
+    totalPromocoes > 0 ? `${totalPromocoes} promoç${totalPromocoes === 1 ? 'ão' : 'ões'}` : null,
+    totalKits > 0 ? `${totalKits} kit${totalKits === 1 ? '' : 's'}` : null,
+  ]
+    .filter(Boolean)
+    .join(' e ');
+
   // Enquanto o assistente roda, a resposta dele sobrescreveria a remoção.
   const removerKit = (id: string) => {
     if (enviando) return;
@@ -232,7 +244,7 @@ export function AgenteKitsScreen() {
   const salvarPeloBotao = () => {
     confirmar(
       'Salvar como proposta',
-      `Salvar "${rascunho.nome || '(sem nome)'}" com ${rascunho.kits.length} kit(s) como proposta? Ela vai para aprovação em Campanhas.`,
+      `Salvar "${rascunho.nome || '(sem nome)'}" com ${resumoItens} como proposta? Ela vai para aprovação em Campanhas.`,
       async () => {
         setSalvando(true);
         try {
@@ -252,7 +264,7 @@ export function AgenteKitsScreen() {
 
   // Resultado de cada ferramenta, pra marcar na conversa o que foi recusado.
   const resultados = useMemo(() => {
-    const mapa = new Map<string, { ok?: boolean; erro?: string; erros?: string[] }>();
+    const mapa = new Map<string, { ok?: boolean; erro?: string; erros?: string[]; recusados?: number }>();
     for (const m of historico) {
       if (m.role !== 'tool') continue;
       try {
@@ -267,7 +279,7 @@ export function AgenteKitsScreen() {
   if (profile?.role !== 'gestor') {
     return (
       <View style={styles.center}>
-        <Text style={styles.vazio}>O assistente de kits é só para gestor.</Text>
+        <Text style={styles.vazio}>O assistente de promoções é só para gestor.</Text>
       </View>
     );
   }
@@ -291,7 +303,11 @@ export function AgenteKitsScreen() {
             <View key={i}>
               {(m.tool_calls ?? []).map((chamada) => {
                 const r = resultados.get(chamada.id);
-                const recusa = r && r.ok === false ? r.erros?.[0] ?? r.erro : null;
+                // montar_promocoes recusa item a item: mostra quantos.
+                const recusa =
+                  r && r.ok === false
+                    ? r.erros?.[0] ?? r.erro ?? (r.recusados ? `${r.recusados} item(ns); o assistente explica abaixo` : null)
+                    : null;
                 return (
                   <Text key={chamada.id} style={[styles.atividade, recusa ? styles.atividadeRecusa : null]}>
                     {rotuloFerramenta(chamada.function.name, chamada.function.arguments)}
@@ -355,7 +371,9 @@ export function AgenteKitsScreen() {
       </Text>
 
       {rascunho.kits.length === 0 ? (
-        <Text style={styles.vazio}>Nenhum kit ainda. Os kits que o assistente montar aparecem aqui, com a prévia do cartaz.</Text>
+        <Text style={styles.vazio}>
+          Nada ainda. As promoções e kits que o assistente montar aparecem aqui, com a prévia do cartaz.
+        </Text>
       ) : (
         rascunho.kits.map((kit) => <CardKit key={kit.id} kit={kit} rascunho={rascunho} piso={piso} onRemover={removerKit} />)
       )}
@@ -368,8 +386,8 @@ export function AgenteKitsScreen() {
         {salvando ? <ActivityIndicator color={colors.white} /> : <Text style={styles.botaoSalvarTexto}>Salvar como proposta</Text>}
       </Pressable>
       <Text style={styles.dica}>
-        A proposta vai para Campanhas e precisa ser aprovada lá. Depois de aprovada, os cartazes saem em Cartazetes. Kit não vai no
-        .txt do Trier: o preço do kit no caixa é cadastrado à mão.
+        A proposta vai para Campanhas e precisa ser aprovada lá. Depois de aprovada, os cartazes saem em Cartazetes. As promoções de
+        produto isolado vão no .txt do Trier; kit não vai: o preço do kit no caixa é cadastrado à mão.
       </Text>
     </ScrollView>
   );
@@ -378,8 +396,10 @@ export function AgenteKitsScreen() {
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={styles.cabecalho}>
         <View style={styles.cabecalhoTexto}>
-          <Text style={styles.title}>🤖 Assistente de kits</Text>
-          <Text style={styles.subtitle}>Monte kits conversando. Preço e margem são calculados pelo app; nada passa do piso.</Text>
+          <Text style={styles.title}>🤖 Assistente de promoções</Text>
+          <Text style={styles.subtitle}>
+            Monte promoções e kits conversando. Preço e margem são calculados pelo app; nada passa do piso.
+          </Text>
         </View>
         <View style={styles.pisoWrap}>
           <Text style={styles.rotulo}>Piso de margem (%)</Text>
@@ -523,6 +543,7 @@ const styles = StyleSheet.create({
   },
   linhaTopoKit: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   kitId: { fontSize: 11, fontWeight: '700', color: colors.white, backgroundColor: colors.navy, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
+  kitIdPromocao: { backgroundColor: colors.red },
   kitNome: { flex: 1, fontSize: 14, fontWeight: '700', color: colors.textPrimary },
   kitOferta: { fontSize: 13, color: colors.navy, fontWeight: '600', marginTop: 6 },
   kitLinha: { fontSize: 12, color: colors.textSecondary, marginTop: 3, lineHeight: 17 },

@@ -639,7 +639,7 @@ export function CampanhasScreen() {
                     {campanha.origem === 'motor'
                       ? 'Proposta do motor'
                       : campanha.origem === 'agente'
-                        ? 'Proposta do assistente de kits'
+                        ? 'Proposta do assistente de promoções'
                         : 'Proposta'}{' '}
                     · aguardando aprovação
                   </Text>

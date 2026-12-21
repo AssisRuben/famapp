@@ -120,7 +120,7 @@ function AppTabs() {
           { label: 'Campanhas', emoji: '📢', onPress: () => irPara('Campanhas') },
           { label: 'Cartazetes', emoji: '🖨️', onPress: () => irPara('Cartazetes') },
           { label: 'Kits sugeridos', emoji: '🧺', onPress: () => irPara('KitsAfinidade') },
-          { label: 'Assistente de kits', emoji: '🤖', onPress: () => irPara('AgenteKits') },
+          { label: 'Assistente de promoções', emoji: '🤖', onPress: () => irPara('AgenteKits') },
           { label: 'Compras', emoji: '🛒', onPress: () => irPara('Compras') },
           { label: 'Precificação', emoji: '📊', onPress: () => irPara('Precificacao') },
         ]
@@ -307,7 +307,7 @@ function AppTabs() {
           name="AgenteKits"
           component={AgenteKitsScreen}
           options={{
-            title: 'Assistente de kits',
+            title: 'Assistente de promoções',
             tabBarIcon: ({ focused }) => <TabIcon emoji="🤖" focused={focused} />,
             ...abaOculta(true),
           }}

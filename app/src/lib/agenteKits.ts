@@ -1,12 +1,13 @@
 // ============================================================
-// ASSISTENTE DE KITS (21/12/2026)
+// ASSISTENTE DE PROMOÇÕES (21/12/2026) — kits (leve N, combo) e, desde
+// 21/12/2026, promoções de produto isolado, cada um com o seu desconto.
 //
 // O gestor conversa, o modelo (OpenAI, via função agente-kits) decide o
 // que fazer e pede FERRAMENTAS; quem executa as ferramentas é este
 // arquivo, com o login do gestor e o mesmo cálculo do resto do app
 // (lib/kits.ts). Regras que não dependem do modelo obedecer:
 //   - preço e margem: sempre calculados aqui, nunca pelo modelo;
-//   - piso de margem: kit abaixo é recusado na montagem E de novo ao
+//   - piso de margem: oferta abaixo é recusada na montagem E de novo ao
 //     salvar (o modelo não tem ferramenta pra mudar o piso);
 //   - produto sem custo cadastrado não entra (não dá pra garantir piso);
 //   - salvar sempre como PROPOSTA (decisão do usuário, 21/12/2026) — vai
@@ -22,6 +23,7 @@ import {
   descricaoKitRascunho,
   KitRascunho,
   kitMultiDe,
+  ProdutoKitRascunho,
   problemasDoKit,
   RascunhoCampanha,
   rascunhoVazio,
@@ -82,9 +84,64 @@ export const FERRAMENTAS_AGENTE: FerramentaAgente[] = [
   {
     type: 'function',
     function: {
+      name: 'sugerir_promocoes',
+      description:
+        'Produtos candidatos a PROMOÇÃO DE PRODUTO ISOLADO (desconto na unidade), já sem os que estão em campanha valendo. Para cada um: desconto sugerido sustentável (até o desconto alvo, sem passar do piso) e desconto máximo no piso.',
+      parameters: {
+        type: 'object',
+        properties: {
+          categoria: { type: 'string', enum: CATEGORIAS, description: 'Opcional: só essa categoria.' },
+          modo: {
+            type: 'string',
+            enum: ['popularidade', 'liquidacao'],
+            description: 'popularidade (padrão): quem já vende bem. liquidacao: estoque parado, para desencalhar.',
+          },
+          desconto_alvo: { type: 'number', description: 'Desconto desejado em % (padrão 15). O sugerido nunca passa do piso.' },
+          limite: { type: 'integer', description: 'Máximo de produtos (padrão 15, máximo 30).' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'montar_promocoes',
+      description:
+        'Cria, altera (passando id) ou só simula promoções de PRODUTO ISOLADO — 1 unidade com desconto, cada produto com o seu desconto. Aceita vários produtos de uma vez. O app calcula preço e margem de cada um e RECUSA o que ficar abaixo do piso (os outros entram).',
+      parameters: {
+        type: 'object',
+        properties: {
+          itens: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'string', description: 'Id de uma promoção do rascunho para substituir. Omitir para criar.' },
+                codigo: { type: 'integer' },
+                tipo_preco: {
+                  type: 'string',
+                  enum: ['percentual', 'preco_fixo'],
+                  description: 'percentual: % de desconto na unidade. preco_fixo: preço promocional da unidade em R$ (ex.: 19.90).',
+                },
+                valor: { type: 'number', description: '% (0-99) ou R$ da unidade.' },
+                nome_cartaz: { type: 'string', description: 'Nome legível para o cartaz, sem abreviação. Até 60 caracteres.' },
+                cartazes: { type: 'integer', description: 'Quantos cartazes imprimir (padrão 1).' },
+              },
+              required: ['codigo', 'tipo_preco', 'valor'],
+            },
+          },
+          apenas_simular: { type: 'boolean', description: 'true = só calcula, não mexe no rascunho.' },
+        },
+        required: ['itens'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'montar_kit',
       description:
-        'Cria, altera (passando id) ou só simula (apenas_simular=true) um kit. O app calcula preço e margem e RECUSA kit abaixo do piso, devolvendo o preço mínimo e o desconto máximo permitidos.',
+        'Cria, altera (passando id) ou só simula (apenas_simular=true) um KIT (leve N do mesmo produto ou combo). Para desconto num produto isolado use montar_promocoes. O app calcula preço e margem e RECUSA kit abaixo do piso, devolvendo o preço mínimo e o desconto máximo permitidos.',
       parameters: {
         type: 'object',
         properties: {
@@ -124,7 +181,7 @@ export const FERRAMENTAS_AGENTE: FerramentaAgente[] = [
     type: 'function',
     function: {
       name: 'remover_kit',
-      description: 'Tira um kit do rascunho.',
+      description: 'Tira um item do rascunho pelo id (kit "k…" ou promoção de produto isolado "p…").',
       parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
     },
   },
@@ -203,7 +260,7 @@ function resumoKit(kit: KitRascunho, rascunho: RascunhoCampanha, piso: number) {
     oferta: descricaoKitRascunho(kit, rascunho),
     nome_cartaz: kit.nomeCartaz,
     preco_normal: c.precoNormal,
-    preco_kit: c.precoKit,
+    preco_oferta: c.precoKit,
     custo: c.custo,
     lucro: c.lucro,
     margem_pct: c.margemPct,
@@ -217,8 +274,31 @@ export function resumoRascunho(rascunho: RascunhoCampanha, piso: number) {
     nome: rascunho.nome || null,
     data_inicio: rascunho.dataInicio,
     data_fim: rascunho.dataFim,
-    kits: rascunho.kits.map((k) => resumoKit(k, rascunho, piso)),
+    itens: rascunho.kits.map((k) => resumoKit(k, rascunho, piso)),
   };
+}
+
+function produtoDoRascunho(item: ProdutoComVenda, quantidade: number): ProdutoKitRascunho {
+  return {
+    codigo: item.produto.codigo,
+    nome: item.produto.nome,
+    codigoBarras: item.produto.codigoBarras,
+    quantidade,
+    precoRegular: round2(precoDe(item)),
+    custoMedio: item.produto.custoMedio,
+    estoque: item.produto.estoqueAtual,
+  };
+}
+
+// campanha_produtos tem uma linha por produto: o mesmo produto não pode
+// ter duas ofertas "de um produto só" (promoção isolada ou leve N) na
+// mesma campanha. Combo fica em tabela própria e não conflita.
+function conflitoProduto(rascunho: RascunhoCampanha, kit: KitRascunho): string | null {
+  if (kit.tipo === 'combo') return null;
+  const codigo = kit.produtos[0]?.codigo;
+  const repetido = rascunho.kits.find((k) => k.id !== kit.id && k.tipo !== 'combo' && k.produtos[0]?.codigo === codigo);
+  if (!repetido) return null;
+  return `Esse produto já tem ${repetido.tipo === 'unitario' ? 'uma promoção' : 'um kit "mesmo item"'} no rascunho (${repetido.id}). Altere aquele (passando o id) ou remova antes — o mesmo produto não pode ter duas ofertas na mesma campanha.`;
 }
 
 function lerArgs(json: string): Record<string, any> {
@@ -335,8 +415,122 @@ export async function executarFerramenta(
       };
     }
 
+    case 'sugerir_promocoes': {
+      const macroGrupo = args.categoria === undefined || args.categoria === null || args.categoria === '' ? undefined : categoriaValida(args.categoria);
+      const alvo = Math.min(90, Math.max(1, Number(args.desconto_alvo) || 15));
+      const limite = Math.min(30, Math.max(1, Math.round(Number(args.limite) || 15)));
+      const sugestoes = await repository.sugerirProdutosCampanha(ctx.profile, {
+        margemMinimaPct: piso,
+        descontoAlvoPct: alvo,
+        quantidadeMaxima: limite,
+        modo: args.modo === 'liquidacao' ? 'liquidacao' : 'popularidade',
+        macroGrupo,
+      });
+      return {
+        resultado: {
+          ok: true,
+          desconto_alvo_pct: alvo,
+          produtos: sugestoes.map((s) => {
+            const preco = s.produto.precoPraticado ?? s.produto.precoVenda;
+            const custo = s.produto.custoMedio;
+            const minimo = Math.ceil((custo / (1 - piso / 100)) * 100) / 100;
+            return {
+              codigo: s.produto.codigo,
+              nome: s.produto.nome,
+              preco: round2(preco),
+              custo: round2(custo),
+              estoque: s.produto.estoqueAtual,
+              vendidos_30d: s.quantidadeVendida30d,
+              dias_sem_venda: s.diasSemVenda,
+              margem_atual_pct: round2(s.margemAtualPct),
+              desconto_sugerido_pct: round2(s.percentualDescontoSugerido),
+              preco_sugerido: round2(s.precoSugerido),
+              preco_minimo_no_piso: minimo,
+              desconto_maximo_no_piso_pct: preco > 0 ? Math.max(0, Math.floor(((preco - minimo) / preco) * 10000) / 100) : 0,
+            };
+          }),
+        },
+        rascunho,
+      };
+    }
+
+    case 'montar_promocoes': {
+      const pedidos: any[] = Array.isArray(args.itens) ? args.itens.slice(0, 40) : [];
+      if (pedidos.length === 0) return { resultado: { ok: false, erro: 'Informe os itens.' }, rascunho };
+      const catalogo = await ctx.obterCatalogo();
+      const porCodigo = new Map(catalogo.map((c) => [c.produto.codigo, c]));
+      const simular = !!args.apenas_simular;
+      let atual = rascunho;
+      const resultados: unknown[] = [];
+
+      for (const pedido of pedidos) {
+        const codigo = Number(pedido?.codigo);
+        const item = porCodigo.get(codigo);
+        if (!item) {
+          resultados.push({ codigo, ok: false, erros: [`Código ${pedido?.codigo} não encontrado no catálogo. Use buscar_produtos.`] });
+          continue;
+        }
+        const anterior =
+          typeof pedido.id === 'string' ? atual.kits.find((k) => k.id === pedido.id && k.tipo === 'unitario') : undefined;
+        const kit: KitRascunho = {
+          id: anterior?.id ?? `p${atual.proximoId}`,
+          tipo: 'unitario',
+          produtos: [produtoDoRascunho(item, 1)],
+          tipoPrecificacao: pedido.tipo_preco === 'preco_fixo' ? 'preco_fixo' : 'percentual',
+          valor: round2(Number(pedido.valor)),
+          nomeCartaz:
+            typeof pedido.nome_cartaz === 'string' ? pedido.nome_cartaz.trim().slice(0, 80) || null : anterior?.nomeCartaz ?? null,
+          quantidadeCartazes: Math.min(50, Math.max(1, Math.round(Number(pedido.cartazes) || anterior?.quantidadeCartazes || 1))),
+        };
+        const problemas = problemasDoKit(kit, piso);
+        if (!simular) {
+          const conflito = conflitoProduto(atual, kit);
+          if (conflito) problemas.push(conflito);
+        }
+        const aviso = kit.produtos[0].estoque <= 0 ? 'Sem estoque agora.' : undefined;
+        if (problemas.length > 0) {
+          const calculo = kit.produtos[0].custoMedio > 0 && kit.produtos[0].precoRegular > 0 ? calcularKit(kit, piso) : null;
+          resultados.push({
+            codigo,
+            nome: item.produto.nome,
+            ok: false,
+            erros: problemas,
+            preco_minimo_no_piso: calculo?.precoMinimoNoPiso,
+            desconto_maximo_no_piso_pct: calculo?.descontoMaximoNoPiso,
+          });
+          continue;
+        }
+        if (simular) {
+          resultados.push({ ok: true, simulacao: resumoKit(kit, atual, piso), aviso });
+          continue;
+        }
+        atual = anterior
+          ? { ...atual, kits: atual.kits.map((k) => (k.id === anterior.id ? kit : k)) }
+          : { ...atual, kits: [...atual.kits, kit], proximoId: atual.proximoId + 1 };
+        resultados.push({ ok: true, promocao: resumoKit(kit, atual, piso), aviso });
+      }
+
+      const recusados = resultados.filter((r: any) => r.ok === false).length;
+      return {
+        resultado: {
+          ok: recusados === 0,
+          aceitos: resultados.length - recusados,
+          recusados,
+          itens: resultados,
+          ...(pedidos.length < (Array.isArray(args.itens) ? args.itens.length : 0) ? { aviso: 'Só os 40 primeiros itens foram processados.' } : {}),
+        },
+        rascunho: atual,
+      };
+    }
+
     case 'montar_kit': {
-      const tipo: TipoKitRascunho = args.tipo === 'combo' ? 'combo' : 'mesmo_item';
+      if (args.tipo !== 'combo' && args.tipo !== 'mesmo_item') {
+        return {
+          resultado: { ok: false, erros: ['tipo deve ser mesmo_item ou combo. Para desconto num produto isolado use montar_promocoes.'] },
+          rascunho,
+        };
+      }
+      const tipo: TipoKitRascunho = args.tipo;
       const tipoPrecificacao: TipoPrecificacaoKit = args.tipo_preco === 'preco_fixo' ? 'preco_fixo' : 'percentual';
       const pedidos: { codigo: number; quantidade: number }[] = Array.isArray(args.produtos)
         ? args.produtos.map((p: any) => ({ codigo: Number(p?.codigo), quantidade: Math.round(Number(p?.quantidade) || 0) }))
@@ -350,24 +544,14 @@ export async function executarFerramenta(
         return { resultado: { ok: false, erros: [`Código(s) não encontrado(s) no catálogo: ${naoAchados.join(', ')}. Use buscar_produtos.`] }, rascunho };
       }
 
-      const idExistente = typeof args.id === 'string' && rascunho.kits.some((k) => k.id === args.id) ? args.id : null;
+      const idExistente =
+        typeof args.id === 'string' && rascunho.kits.some((k) => k.id === args.id && k.tipo !== 'unitario') ? args.id : null;
       const anterior = idExistente ? rascunho.kits.find((k) => k.id === idExistente) : undefined;
       const nomeCartaz = typeof args.nome_cartaz === 'string' ? args.nome_cartaz.trim().slice(0, 80) || null : anterior?.nomeCartaz ?? null;
       const kit: KitRascunho = {
         id: idExistente ?? `k${rascunho.proximoId}`,
         tipo,
-        produtos: pedidos.map((p) => {
-          const item = porCodigo.get(p.codigo)!;
-          return {
-            codigo: item.produto.codigo,
-            nome: item.produto.nome,
-            codigoBarras: item.produto.codigoBarras,
-            quantidade: p.quantidade,
-            precoRegular: round2(precoDe(item)),
-            custoMedio: item.produto.custoMedio,
-            estoque: item.produto.estoqueAtual,
-          };
-        }),
+        produtos: pedidos.map((p) => produtoDoRascunho(porCodigo.get(p.codigo)!, p.quantidade)),
         tipoPrecificacao,
         valor: round2(Number(args.valor)),
         nomeCartaz,
@@ -375,11 +559,9 @@ export async function executarFerramenta(
       };
 
       const problemas = problemasDoKit(kit, piso);
-      // Mesmo produto em dois kits "mesmo item" da mesma campanha não
-      // cabe (campanha_produtos tem uma linha por produto).
-      if (kit.tipo === 'mesmo_item' && !args.apenas_simular) {
-        const repetido = rascunho.kits.find((k) => k.id !== kit.id && k.tipo === 'mesmo_item' && k.produtos[0]?.codigo === kit.produtos[0]?.codigo);
-        if (repetido) problemas.push(`Esse produto já tem um kit "mesmo item" no rascunho (${repetido.id}). Altere aquele em vez de criar outro.`);
+      if (!args.apenas_simular) {
+        const conflito = conflitoProduto(rascunho, kit);
+        if (conflito) problemas.push(conflito);
       }
       const semEstoque = kit.produtos.filter((p) => p.estoque <= 0).map((p) => `${p.nome} (${p.codigo})`);
       const calculo = problemas.length === 0 || kit.produtos.every((p) => p.custoMedio > 0) ? calcularKit(kit, piso) : null;
@@ -394,7 +576,7 @@ export async function executarFerramenta(
     }
 
     case 'remover_kit': {
-      if (!rascunho.kits.some((k) => k.id === args.id)) return { resultado: { ok: false, erro: `Não existe kit ${args.id} no rascunho.` }, rascunho };
+      if (!rascunho.kits.some((k) => k.id === args.id)) return { resultado: { ok: false, erro: `Não existe item ${args.id} no rascunho.` }, rascunho };
       return { resultado: { ok: true }, rascunho: { ...rascunho, kits: rascunho.kits.filter((k) => k.id !== args.id) } };
     }
 
@@ -436,11 +618,14 @@ export async function executarFerramenta(
 export async function salvarProposta(rascunho: RascunhoCampanha, ctx: Pick<ContextoAgente, 'piso'>): Promise<Campanha> {
   const erros: string[] = [];
   if (!rascunho.nome.trim()) erros.push('Falta o nome da campanha.');
-  if (rascunho.kits.length === 0) erros.push('O rascunho não tem kit nenhum.');
+  if (rascunho.kits.length === 0) erros.push('O rascunho está vazio.');
   if (rascunho.dataFim < rascunho.dataInicio) erros.push('Validade com fim antes do início.');
   if (rascunho.dataFim < todayISO()) erros.push('A validade já terminou.');
   for (const kit of rascunho.kits) {
-    for (const problema of problemasDoKit(kit, ctx.piso)) erros.push(`Kit ${kit.id}: ${problema}`);
+    const problemas = [...problemasDoKit(kit, ctx.piso)];
+    const conflito = conflitoProduto(rascunho, kit);
+    if (conflito) problemas.push(conflito);
+    for (const problema of problemas) erros.push(`${kit.tipo === 'unitario' ? 'Promoção' : 'Kit'} ${kit.id}: ${problema}`);
   }
   if (erros.length > 0) throw new Error(erros.join('\n'));
 
@@ -448,7 +633,7 @@ export async function salvarProposta(rascunho: RascunhoCampanha, ctx: Pick<Conte
     nome: rascunho.nome.trim(),
     dataInicio: rascunho.dataInicio,
     dataFim: rascunho.dataFim,
-    produtos: rascunho.kits.filter((k) => k.tipo === 'mesmo_item').map((k) => campanhaProdutoDe(k, rascunho)),
+    produtos: rascunho.kits.filter((k) => k.tipo !== 'combo').map((k) => campanhaProdutoDe(k, rascunho)),
     kits: rascunho.kits.filter((k) => k.tipo === 'combo').map((k) => kitMultiDe(k, rascunho)),
     status: 'proposta',
     origem: 'agente',
@@ -459,18 +644,24 @@ export async function salvarProposta(rascunho: RascunhoCampanha, ctx: Pick<Conte
 
 function promptSistema(rascunho: RascunhoCampanha, piso: number): string {
   const categorias = ORDEM_MACRO_GRUPOS.map((g) => `${g} (${MACRO_GRUPO_LABEL[g]})`).join(', ');
-  return `Você é o assistente de kits de promoção da Farmácia Conviva Parquelândia. Conversa com o GESTOR em português do Brasil, frases curtas, sem markdown (sem **, #, tabelas).
+  return `Você é o assistente de promoções da Farmácia Conviva Parquelândia. Conversa com o GESTOR em português do Brasil, frases curtas, sem markdown (sem **, #, tabelas).
 
-Objetivo: montar com o gestor kits de promoção — "mesmo_item" (leve N do mesmo produto, ex.: leve 3 pague 2, 3 por R$ 29,90) e "combo" (produtos diferentes juntos) — e salvar como PROPOSTA de campanha.
+Objetivo: montar com o gestor uma campanha de promoção e salvar como PROPOSTA. A campanha pode misturar três tipos de oferta:
+- promoção de produto isolado (montar_promocoes): 1 unidade com desconto, cada produto com o SEU desconto (ex.: dipirona 10%, protetor 25%, shampoo por R$ 19,90). Dá pra mandar vários produtos numa chamada só.
+- kit "mesmo_item" (montar_kit): leve N do mesmo produto, ex.: leve 3 pague 2, 3 por R$ 29,90.
+- kit "combo" (montar_kit): produtos diferentes juntos.
+Se o gestor não disser o tipo, entenda pelo pedido ("10% no protetor" = promoção isolada; "leve 3" = kit). Na dúvida, pergunte.
 
 Regras:
-- Nunca invente produto, preço, custo ou margem. Tudo vem das ferramentas. Use só códigos devolvidos por buscar_produtos, sugerir_combos ou sugerir_leve_mais.
-- Piso de margem: ${piso}%. É fixo; você não pode mudar. Se montar_kit recusar por piso, explique e ofereça o preço mínimo ou desconto máximo que a ferramenta devolveu. Nunca diga que dá pra passar do piso.
-- Sempre que montar ou alterar um kit, diga ao gestor: preço normal, preço do kit, desconto e margem (em %) que a ferramenta calculou.
+- Nunca invente produto, preço, custo ou margem. Tudo vem das ferramentas. Use só códigos devolvidos por buscar_produtos, sugerir_promocoes, sugerir_combos ou sugerir_leve_mais.
+- Piso de margem: ${piso}%. É fixo; você não pode mudar. Se a ferramenta recusar por piso, explique e ofereça o preço mínimo ou desconto máximo que ela devolveu. Nunca diga que dá pra passar do piso.
+- Descontos variados: não precisa ser o mesmo % para todos. Quando o gestor pedir uma faixa (ex.: "entre 10 e 30%"), distribua por produto respeitando o desconto máximo no piso de cada um, e prefira preços terminados em ,90 ou ,99 usando tipo_preco preco_fixo quando fizer sentido.
+- Sempre que montar ou alterar ofertas, diga ao gestor, para cada uma: preço normal, preço da oferta, desconto e margem (em %) que a ferramenta calculou. Com muitas promoções, uma linha curta por produto.
+- O mesmo produto não pode ter duas ofertas de produto único (promoção isolada ou leve N) na mesma campanha.
 - Evite produto sem estoque; se usar, avise.
 - Preencha nome_cartaz com um nome legível pro cliente (sem abreviação do Trier, com tamanho/quantidade, até 60 caracteres). Ex.: "ABS DIANA MAX NOT SUA AB 8UN" -> "Absorvente Diana Max Noturno com abas 8 un".
-- Antes de salvar: confira se a campanha tem nome e validade (pergunte se faltar), mostre o resumo dos kits e PERGUNTE se pode salvar como proposta. Só chame salvar_proposta depois de um "sim" explícito do gestor na mensagem mais recente.
-- Depois de salvar: avise que a proposta está em Campanhas aguardando aprovação; depois de aprovada, os cartazes saem em Cartazetes. Kit NÃO vai no .txt do Trier: o preço do kit no caixa é cadastrado à mão no Trier.
+- Antes de salvar: confira se a campanha tem nome e validade (pergunte se faltar), mostre o resumo das ofertas e PERGUNTE se pode salvar como proposta. Só chame salvar_proposta depois de um "sim" explícito do gestor na mensagem mais recente.
+- Depois de salvar: avise que a proposta está em Campanhas aguardando aprovação; depois de aprovada, os cartazes saem em Cartazetes. As promoções de produto isolado vão no .txt do Trier; kit NÃO vai: o preço do kit no caixa é cadastrado à mão no Trier.
 - Categorias aceitas nas ferramentas: ${categorias}.
 
 Hoje é ${todayISO()}.
@@ -554,10 +745,17 @@ export function rotuloFerramenta(nome: string, argumentosJson: string): string {
       return `🧺 Viu combos de ${categoria(args.categoria)}`;
     case 'sugerir_leve_mais':
       return `📦 Viu leve-mais de ${categoria(args.categoria)}`;
+    case 'sugerir_promocoes':
+      return `🏷️ Viu candidatos a promoção${args.categoria ? ` de ${categoria(args.categoria)}` : ''}${args.modo === 'liquidacao' ? ' (estoque parado)' : ''}`;
+    case 'montar_promocoes': {
+      const n = Array.isArray(args.itens) ? args.itens.length : 0;
+      const qtd = `${n} promoç${n === 1 ? 'ão' : 'ões'}`;
+      return args.apenas_simular ? `🧮 Simulou ${qtd}` : `🏷️ Montou/alterou ${qtd}`;
+    }
     case 'montar_kit':
       return args.apenas_simular ? '🧮 Simulou um kit' : args.id ? `✏️ Alterou o kit ${args.id}` : '✏️ Montou um kit';
     case 'remover_kit':
-      return `🗑️ Removeu o kit ${args.id ?? ''}`;
+      return `🗑️ Removeu ${args.id ?? ''}`;
     case 'definir_campanha':
       return '📅 Ajustou nome/validade';
     case 'salvar_proposta':
