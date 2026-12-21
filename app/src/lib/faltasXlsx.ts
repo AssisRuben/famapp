@@ -22,7 +22,9 @@ function linha(item: ItemRelatorioFalta): (string | number)[] {
     item.fornecedorSugerido ?? '',
     item.custoMedio ?? '',
     formatDateBR(item.data),
-    item.nomeRegistradoPor ?? '',
+    item.detectadoIa
+      ? `IA no chat${item.nomeRegistradoPor ? ` (${item.nomeRegistradoPor})` : ''}`
+      : item.nomeRegistradoPor ?? '',
     // O mesmo produto sob outro código (outro laboratório) com estoque —
     // confira antes de comprar de novo.
     item.irmaosEmEstoque.map(descreverIrmao).join('; '),

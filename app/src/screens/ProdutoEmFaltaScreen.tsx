@@ -160,7 +160,7 @@ export function ProdutoEmFaltaScreen() {
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
     <ScrollView ref={scrollRef} style={styles.container}>
-      <Text style={styles.subtitle}>Reporte rápido de produto que faltou no balcão — lista compartilhada, qualquer um edita ou apaga.</Text>
+      <Text style={styles.subtitle}>Reporte rápido de produto que faltou no balcão — lista compartilhada, qualquer um edita ou apaga. Quando um vendedor diz "não temos" no chat do WhatsApp, a IA registra o produto aqui sozinha.</Text>
 
       <Card>
         <Text style={styles.cardTitulo}>{editandoId ? 'Editar registro' : 'Novo registro'}</Text>
@@ -234,6 +234,15 @@ export function ProdutoEmFaltaScreen() {
               {formatDateBR(item.data)}
               {profile?.role === 'gestor' && item.nomeRegistradoPor ? ` · ${item.nomeRegistradoPor}` : ''}
             </Text>
+            {item.detectadoIa && (
+              <View style={styles.iaLinha}>
+                <Ionicons name="sparkles" size={13} color={colors.navy} />
+                <Text style={styles.iaTexto}>Detectado pela IA no chat do WhatsApp</Text>
+              </View>
+            )}
+            {item.detectadoIa && item.trechoChat ? (
+              <Text style={styles.iaTrecho} numberOfLines={3}>“{item.trechoChat}”</Text>
+            ) : null}
             <Text style={item.temSaldoEstoque ? styles.itemAviso : styles.itemAvisoOk}>
               {item.temSaldoEstoque ? 'Tem saldo no estoque (ruptura de gôndola)' : 'Sem saldo no estoque'}
             </Text>
@@ -295,4 +304,7 @@ const styles = StyleSheet.create({
   itemAviso: { fontSize: 12, color: colors.red, fontWeight: '600', marginTop: 4 },
   itemIrmao: { fontSize: 12, color: colors.success, fontWeight: '600', marginTop: 4 },
   itemAvisoOk: { fontSize: 12, color: colors.textMuted, marginTop: 4 },
+  iaLinha: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
+  iaTexto: { fontSize: 12, color: colors.navy, fontWeight: '600' },
+  iaTrecho: { fontSize: 12, color: colors.textSecondary, fontStyle: 'italic', marginTop: 2 },
 });

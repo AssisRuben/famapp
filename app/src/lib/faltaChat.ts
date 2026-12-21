@@ -1,0 +1,73 @@
+// "Não temos" no campo de digitação do chat: reconhece a frase e monta o
+// texto da alternativa (supabase/migracao_chat_alternativas_falta.sql).
+// Medição de 30/11 a 20/12: sem alternativa, 19% das conversas fecharam;
+// com alternativa, 43%.
+import { AlternativasFalta, ProdutoAlternativa } from '../types/domain';
+import { formatBRL } from './format';
+
+const SEM_ACENTO = /[\u0300-\u036f]/g;
+
+// As mesmas frases da medição (supabase/diagnostico_nao_temos.sql).
+const FALTA =
+  /\bnao (temos|tem|tenho|trabalhamos|vamos ter|estamos com|estou com)\b|\bacabou\b|\bem falta\b|\besgot|\bzerad|\bsem estoque\b|\bfaltando\b/;
+// "não tem taxa", "não tem problema", "acabou de sair"... não é produto:
+// sai do texto antes de procurar a falta.
+const NAO_E_FALTA =
+  /\bnao tem (taxa|problema|como|risco|desconto|de que|porque|por que)\b|\bnao (temos|tem|tenho) (entregador|motoboy|troco|maquin\w*|receitas?)\b|\btaxa de entrega\b|\bacabou de\b/g;
+
+function normalizar(texto: string): string {
+  return texto.normalize('NFD').replace(SEM_ACENTO, '').toLowerCase().replace(/\s+/g, ' ');
+}
+
+export function pareceFalta(texto: string): boolean {
+  return FALTA.test(normalizar(texto).replace(NAO_E_FALTA, ' '));
+}
+
+// Pode oferecer direto (botão "Usar"): sem receita controlada, sem troca
+// restrita e, no mesmo princípio ativo, só se mudar apenas a caixa.
+export function podeOferecer(p: ProdutoAlternativa, lista: 'equivalentes' | 'mesmoPrincipio' | 'parecidos'): boolean {
+  if (p.controlado || p.restrita) return false;
+  if (lista === 'mesmoPrincipio') return p.soEmbalagem;
+  return true;
+}
+
+export function temOpcao(a: AlternativasFalta | null): boolean {
+  if (!a) return false;
+  return (
+    a.comNome.length > 0 ||
+    a.equivalentes.length > 0 ||
+    a.parecidos.length > 0 ||
+    a.mesmoPrincipio.some((p) => p.soEmbalagem)
+  );
+}
+
+// "INDAPAMIDA 1,5MG 30CP REV L.P" -> "Indapamida 1,5mg 30cp Rev L.p":
+// o vendedor ainda pode ajustar antes de enviar.
+// tamanho de fralda/roupa íntima fica em maiúscula: "G/XG", "EG", "AD"
+const TAMANHO = /^(RN|P|M|G|XG|XXG|XXXG|EG|PM|AD)$|^[A-Z]{1,3}\/[A-Z]{1,3}$/;
+
+export function nomeLegivel(nome: string): string {
+  return nome
+    .trim()
+    .split(/\s+/)
+    .map((w) =>
+      TAMANHO.test(w) ? w : /\d/.test(w) ? w.toLowerCase() : w.charAt(0) + w.slice(1).toLowerCase(),
+    )
+    .join(' ');
+}
+
+// Frase que entra no fim do que o vendedor escreveu: preço com a pergunta
+// de fechamento junto (o guia de fechamento: preço solto fecha menos).
+export function fraseAlternativa(p: ProdutoAlternativa, lista: 'equivalentes' | 'mesmoPrincipio' | 'parecidos'): string {
+  const nome = nomeLegivel(p.nome);
+  const preco = p.preco != null && p.preco > 0 ? ` por ${formatBRL(p.preco)}` : '';
+  const igual =
+    lista === 'equivalentes' ? ', mesmo remédio e mesma dose,' : lista === 'mesmoPrincipio' ? ', mesmo remédio em outra caixa,' : '';
+  return `Mas temos ${nome}${igual}${preco}. Posso mandar entregar?`;
+}
+
+export function juntarFrase(texto: string, frase: string): string {
+  const base = texto.replace(/\s+$/, '');
+  if (!base) return frase;
+  return /[.!?]$/.test(base) ? `${base} ${frase}` : `${base}. ${frase}`;
+}

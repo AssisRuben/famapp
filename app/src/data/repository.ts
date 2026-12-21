@@ -40,6 +40,7 @@ import {
   PedidoPendenteCompra,
   ConversaChat,
   AtendimentoChat,
+  AlternativasFalta,
   CobrancaChat,
   PessoaEmAtendimento,
   EnviarMidiaChatInput,
@@ -376,6 +377,11 @@ export interface DataRepository {
   // Preço sem resposta: o que vai sair sozinho e quando (null = nada).
   getCobrancaChat(conversaId: string): Promise<CobrancaChat | null>;
   cancelarCobrancaChat(conversaId: string, precoMsgId: string): Promise<void>;
+  // "Não temos" no campo: o que há no estoque (null = função ausente/falha).
+  getAlternativasFaltaChat(conversaId: string, texto: string): Promise<AlternativasFalta | null>;
+  // "Não temos" enviado: o banco acha o produto e grava em Produto em falta
+  // como detectado pela IA (uma vez por produto por dia)
+  registrarFaltaIaChat(conversaId: string, texto: string): Promise<void>;
   resolverConversaChat(conversaId: string): Promise<void>;
   // Clientes sem resposta além do limite (supabase/migracao_chat_alertas.sql).
   getAtrasadasChat(): Promise<ConversaChat[]>;

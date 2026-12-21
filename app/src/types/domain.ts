@@ -1005,6 +1005,11 @@ export interface ProdutoEmFalta {
   // mesmo sendo o mesmo registro (não é filtro de UI, é a própria view
   // que decide o que devolver).
   nomeRegistradoPor: string | null;
+  // Gravado sozinho quando o vendedor mandou "não temos" no chat do
+  // WhatsApp (21/12/2026, chat_registrar_falta_ia); trechoChat é o que ele
+  // escreveu, para conferir se a IA acertou o produto.
+  detectadoIa: boolean;
+  trechoChat: string | null;
 }
 
 export interface SalvarProdutoEmFaltaInput {
@@ -1030,6 +1035,7 @@ export interface ItemRelatorioFalta {
   data: string;
   nomeRegistradoPor: string | null;
   temSaldoEstoque: boolean;
+  detectadoIa: boolean;
   // Outros cadastros do mesmo produto com estoque (a falta pode já ter
   // sido reposta por outro laboratório) — vazio quando não há.
   irmaosEmEstoque: IrmaoEmEstoque[];
@@ -1144,6 +1150,33 @@ export interface CobrancaChat {
   avisoEm: string;
   envioEm: string;
   texto: string;
+}
+
+// Alternativa do estoque quando o vendedor vai dizer "não temos"
+// (supabase/migracao_chat_alternativas_falta.sql). Estoque do coletor.
+export interface ProdutoAlternativa {
+  codigo: number;
+  nome: string;
+  estoque: number;
+  preco: number | null;
+  // receita controlada ou antimicrobiano: não oferece pelo chat sem a farmacêutica
+  controlado: boolean;
+  // faixa terapêutica estreita: troca de marca só com acompanhamento
+  restrita: boolean;
+  // mesmo princípio ativo: true = só muda a quantidade na caixa
+  soEmbalagem: boolean;
+}
+
+export interface AlternativasFalta {
+  // de onde saiu o nome do produto: o texto do vendedor ou o do cliente
+  fonte: 'rascunho' | 'cliente' | null;
+  termo: string | null;
+  achou: boolean;
+  estoqueEm: string | null;
+  comNome: ProdutoAlternativa[];
+  equivalentes: ProdutoAlternativa[];
+  mesmoPrincipio: ProdutoAlternativa[];
+  parecidos: ProdutoAlternativa[];
 }
 
 // Vendedor com "Estou em atendimento" ligado (lista do "Transferir para…").

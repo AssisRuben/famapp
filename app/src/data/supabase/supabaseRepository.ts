@@ -47,7 +47,9 @@ import {
   PedidoPendenteCompra,
   ConversaChat,
   AtendimentoChat,
+  AlternativasFalta,
   CobrancaChat,
+  ProdutoAlternativa,
   PessoaEmAtendimento,
   EnviarMidiaChatInput,
   MensagemChat,
@@ -2166,7 +2168,7 @@ class SupabaseRepository implements DataRepository {
     // logado como gestor — decidido dentro da própria view.
     const { data, error } = await supabase
       .from('vw_produtos_em_falta')
-      .select('id, nome_produto, codigo_produto, data, tem_saldo_estoque, nome_registrado_por')
+      .select('id, nome_produto, codigo_produto, data, tem_saldo_estoque, nome_registrado_por, detectado_ia, trecho_chat')
       .order('data', { ascending: false });
     if (error) throw error;
 
@@ -2177,6 +2179,8 @@ class SupabaseRepository implements DataRepository {
       data: r.data,
       temSaldoEstoque: r.tem_saldo_estoque,
       nomeRegistradoPor: r.nome_registrado_por,
+      detectadoIa: r.detectado_ia === true,
+      trechoChat: r.trecho_chat ?? null,
     }));
   }
 
@@ -2244,6 +2248,7 @@ class SupabaseRepository implements DataRepository {
         data: f.data,
         nomeRegistradoPor: f.nomeRegistradoPor,
         temSaldoEstoque: f.temSaldoEstoque,
+        detectadoIa: f.detectadoIa,
       };
     });
   }
@@ -2398,6 +2403,44 @@ class SupabaseRepository implements DataRepository {
 
   async cancelarCobrancaChat(conversaId: string, precoMsgId: string): Promise<void> {
     await this.rpcChat('chat_cancelar_cobranca', { p_conversa: Number(conversaId), p_preco_msg: Number(precoMsgId) });
+  }
+
+  async getAlternativasFaltaChat(conversaId: string, texto: string): Promise<AlternativasFalta | null> {
+    const { data, error } = await supabase.rpc('chat_alternativas_falta', {
+      p_conversa: Number(conversaId),
+      p_texto: texto,
+    });
+    // sem migracao_chat_alternativas_falta.sql (ou falha de rede): só não mostra
+    if (error || !data) return null;
+    const r = data as any;
+    const lista = (v: unknown): ProdutoAlternativa[] =>
+      ((v ?? []) as any[]).map((p) => ({
+        codigo: Number(p.codigo),
+        nome: String(p.nome ?? ''),
+        estoque: Number(p.estoque ?? 0),
+        preco: p.preco == null ? null : Number(p.preco),
+        controlado: !!p.controlado,
+        restrita: !!p.restrita,
+        soEmbalagem: !!p.so_embalagem,
+      }));
+    return {
+      fonte: r.fonte ?? null,
+      termo: r.termo ?? null,
+      achou: !!r.achou,
+      estoqueEm: r.estoque_em ?? null,
+      comNome: lista(r.com_nome),
+      equivalentes: lista(r.equivalentes),
+      mesmoPrincipio: lista(r.mesmo_principio),
+      parecidos: lista(r.parecidos),
+    };
+  }
+
+  async registrarFaltaIaChat(conversaId: string, texto: string): Promise<void> {
+    const { error } = await supabase.rpc('chat_registrar_falta_ia', {
+      p_conversa: Number(conversaId),
+      p_texto: texto,
+    });
+    if (error) throw new Error(error.message);
   }
 
   async transferirConversaChat(conversaId: string, paraId: string): Promise<void> {
