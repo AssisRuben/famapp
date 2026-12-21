@@ -48,7 +48,9 @@ import {
   PedidoPendenteCompra,
   ConversaChat,
   AtendimentoChat,
+  AlternativasFalta,
   CobrancaChat,
+  ProdutoAlternativa,
   PessoaEmAtendimento,
   EnviarMidiaChatInput,
   MensagemChat,
@@ -1796,6 +1798,8 @@ class MockRepository implements DataRepository {
         data: input.data,
         temSaldoEstoque: input.temSaldoEstoque,
         nomeRegistradoPor: null,
+        detectadoIa: false,
+        trechoChat: null,
       });
     }
 
@@ -1827,6 +1831,7 @@ class MockRepository implements DataRepository {
           data: f.data,
           nomeRegistradoPor: f.nomeRegistradoPor,
           temSaldoEstoque: f.temSaldoEstoque,
+          detectadoIa: !!f.detectadoIa,
           irmaosEmEstoque: [],
         };
       })
@@ -2079,6 +2084,43 @@ class MockRepository implements DataRepository {
   }
 
   async cancelarCobrancaChat(_conversaId: string, _precoMsgId: string): Promise<void> {}
+
+  // Demonstração: qualquer "não temos" mostra uma troca de marca e um parecido.
+  async getAlternativasFaltaChat(_conversaId: string, texto: string): Promise<AlternativasFalta | null> {
+    const item = (codigo: number, nome: string, estoque: number, preco: number, extra: Partial<ProdutoAlternativa> = {}) => ({
+      codigo, nome, estoque, preco, controlado: false, restrita: false, soEmbalagem: false, ...extra,
+    });
+    const fralda = /fralda|mastersoft|confort/i.test(texto);
+    return {
+      fonte: 'rascunho',
+      termo: fralda ? 'MASTERSOFT' : 'INFRALAX',
+      achou: true,
+      estoqueEm: new Date().toISOString(),
+      comNome: [],
+      equivalentes: fralda ? [] : [item(2336, 'TORSILAX 30CP', 42, 37.88)],
+      mesmoPrincipio: fralda ? [] : [item(3846, 'TORSILAX 12CP', 8, 18.45, { soEmbalagem: true })],
+      parecidos: fralda ? [item(23887, 'ROUP INT CONFORT PANTS G/XG 16', 3, 38.99)] : [],
+    };
+  }
+
+  async registrarFaltaIaChat(conversaId: string, texto: string): Promise<void> {
+    const fralda = /fralda|mastersoft|confort/i.test(texto);
+    const codigo = fralda ? 23366 : 4471;
+    const itens = await getProdutosEmFaltaStore();
+    if (itens.some((i) => i.codigoProduto === codigo && i.data === todayISO())) return;
+    itens.push({
+      id: `falta-${Date.now()}`,
+      codigoProduto: codigo,
+      nomeProduto: fralda ? 'ROUP INT MASTERSOFT AD G/EG 16' : 'INFRALAX 12CP',
+      data: todayISO(),
+      temSaldoEstoque: fralda,
+      nomeRegistradoPor: null,
+      detectadoIa: true,
+      trechoChat: texto.slice(0, 300),
+    });
+    void conversaId;
+    await salvarProdutosEmFaltaStore(itens);
+  }
 
   async transferirConversaChat(conversaId: string, paraId: string): Promise<void> {
     this.alterarConversaChat(conversaId, { responsavelId: paraId, nomeResponsavel: 'COLEGA DE TESTE' });

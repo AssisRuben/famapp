@@ -26,6 +26,8 @@ import { GravadorAudio, MidiaBalao, PreviaArquivo } from '../components/ChatMidi
 import { PainelCliente } from '../components/PainelClienteChat';
 import { GerenciarRespostas, SugestoesRespostas } from '../components/RespostasRapidas';
 import { AvatarConversa } from '../components/AvatarConversa';
+import { AvisoFalta } from '../components/AvisoFalta';
+import { juntarFrase, pareceFalta, temOpcao } from '../lib/faltaChat';
 import { pedirFotos } from '../lib/fotosChat';
 import { repository } from '../data';
 import { colors } from '../theme/colors';
@@ -48,6 +50,7 @@ import { ArquivoEscolhido, escolherFoto, escolherPdf, preCarregarUrls, suportaDo
 import { nomeCurto } from '../lib/format';
 import { comandoNoCursor, filtrarRespostas, inserirResposta, preencherResposta, primeiroNome } from '../lib/respostasRapidas';
 import {
+  AlternativasFalta,
   ClienteBusca,
   CobrancaChat,
   ConversaChat,
@@ -634,6 +637,15 @@ function Conversa({
   const acessoRegistrado = useRef(false);
   const montada = useRef(true);
   const enfileirar = usarFila();
+  // "Não temos" no campo: alternativas do estoque (lib/faltaChat.ts)
+  const [alternativas, setAlternativas] = useState<AlternativasFalta | null>(null);
+  const [avisoFechado, setAvisoFechado] = useState(false);
+  const [segurou, setSegurou] = useState(false);
+  // já viu o aviso (segurou uma vez ou tocou em "Usar"): enviar não para mais
+  const avisoVisto = useRef(false);
+  // texto de antes do "Usar": é nele que está o produto que faltou (depois
+  // o texto cita também a alternativa)
+  const textoDaFalta = useRef<string | null>(null);
 
   useEffect(() => {
     montada.current = true;
@@ -819,6 +831,48 @@ function Conversa({
     setCursor(null);
   };
 
+  // ---------- "não temos": alternativa do estoque ----------
+  // Meio segundo depois de parar de digitar, pergunta ao banco o que há no
+  // estoque (pelo nome no texto ou no que o cliente escreveu). Mantém o
+  // último resultado na tela enquanto digita, para não piscar.
+  const falta = conversa.podeResponder && !editando && !gravando && pareceFalta(texto);
+  useEffect(() => {
+    if (!falta) {
+      setAlternativas(null);
+      setAvisoFechado(false);
+      setSegurou(false);
+      avisoVisto.current = false;
+      textoDaFalta.current = null;
+      return;
+    }
+    let vivo = true;
+    const espera = setTimeout(() => {
+      repository
+        .getAlternativasFaltaChat(conversa.id, texto)
+        .then((r) => {
+          if (vivo) setAlternativas(r);
+        })
+        .catch(() => {
+          // sem aviso: o vendedor segue normal
+        });
+    }, 500);
+    return () => {
+      vivo = false;
+      clearTimeout(espera);
+    };
+  }, [falta, texto, conversa.id]);
+  const avisoVisivel = falta && !avisoFechado ? alternativas : null;
+
+  const usarAlternativa = (frase: string) => {
+    textoDaFalta.current ??= texto;
+    mudarTexto(juntarFrase(texto, frase));
+    setSegurou(false);
+    avisoVisto.current = true;
+    // o texto agora cita o produto escolhido: nova busca acharia ele mesmo
+    setAvisoFechado(true);
+    campoRef.current?.focus();
+  };
+
   const escolherResposta = (r: RespostaRapida) => {
     if (!comando) return;
     const pronta = preencherResposta(r.texto, {
@@ -855,6 +909,21 @@ function Conversa({
         executar('Não foi possível editar', () => repository.editarMensagemChat(alvo.id, limpo));
       }
       return;
+    }
+    // "Não temos" com opção no estoque que o vendedor ainda não viu: o
+    // primeiro enviar só chama a atenção; o segundo manda assim mesmo.
+    if (avisoVisivel && temOpcao(avisoVisivel) && !avisoVisto.current) {
+      avisoVisto.current = true;
+      setSegurou(true);
+      return;
+    }
+    // "Não temos" enviado: o produto vai para Produto em falta como
+    // detectado pela IA (o banco acha qual é; sem produto, não grava)
+    if (falta) {
+      repository.registrarFaltaIaChat(conversa.id, textoDaFalta.current ?? limpo).catch(() => {
+        // a lista de faltas é extra: a mensagem segue mesmo se falhar
+      });
+      textoDaFalta.current = null;
     }
     mudarTexto('');
     enviarTexto(conversa.id, limpo, respondendo);
@@ -1188,6 +1257,15 @@ function Conversa({
             <Text style={styles.reenviar}>Não enviar</Text>
           </Pressable>
         </View>
+      )}
+
+      {avisoVisivel && (
+        <AvisoFalta
+          aviso={avisoVisivel}
+          segurou={segurou}
+          aoUsar={usarAlternativa}
+          aoFechar={() => setAvisoFechado(true)}
+        />
       )}
 
       {conversa.podeResponder && respondendo && (
