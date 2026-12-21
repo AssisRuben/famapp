@@ -138,7 +138,7 @@ export function CarteiraClientesScreen() {
 
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-    <ScrollView style={styles.container}>
+    <ScrollView style={styles.container} contentContainerStyle={styles.espacoInferiorExtra} keyboardShouldPersistTaps="handled">
       <Text style={styles.title}>👥 Carteira de clientes</Text>
       <Text style={styles.subtitle}>Clientes que você escolhe acompanhar de perto, independente de histórico de compra.</Text>
 
@@ -241,6 +241,9 @@ export function CarteiraClientesScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   container: { flex: 1, backgroundColor: colors.background, padding: 16 },
+  // Folga no fim da rolagem: sem ela o último campo não tem para onde
+  // subir e o teclado cobre (Android edge-to-edge não encolhe a janela).
+  espacoInferiorExtra: { paddingBottom: 140 },
   title: { fontSize: 20, fontWeight: '700', color: colors.textPrimary, marginBottom: 4 },
   subtitle: { fontSize: 13, color: colors.textSecondary, marginBottom: 14, lineHeight: 18 },
   chipRow: { gap: 8, paddingBottom: 12 },

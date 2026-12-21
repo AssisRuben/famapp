@@ -159,7 +159,7 @@ export function ProdutoEmFaltaScreen() {
 
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-    <ScrollView ref={scrollRef} style={styles.container}>
+    <ScrollView ref={scrollRef} style={styles.container} contentContainerStyle={styles.espacoInferiorExtra} keyboardShouldPersistTaps="handled">
       <Text style={styles.subtitle}>Reporte rápido de produto que faltou no balcão — lista compartilhada, qualquer um edita ou apaga. Quando um vendedor diz "não temos" no chat do WhatsApp, a IA registra o produto aqui sozinha.</Text>
 
       <Card>
@@ -263,6 +263,9 @@ export function ProdutoEmFaltaScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   container: { flex: 1, backgroundColor: colors.background, padding: 16 },
+  // Folga no fim da rolagem: sem ela o último campo não tem para onde
+  // subir e o teclado cobre (Android edge-to-edge não encolhe a janela).
+  espacoInferiorExtra: { paddingBottom: 140 },
   subtitle: { fontSize: 13, color: colors.textSecondary, marginBottom: 16, lineHeight: 18, marginTop: 4 },
   empty: { color: colors.textSecondary },
   cardTitulo: { fontSize: 13, fontWeight: '700', color: colors.textPrimary, marginBottom: 8 },

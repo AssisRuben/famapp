@@ -164,6 +164,8 @@ export function PendenciasScreen() {
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
     <ScrollView
       style={styles.container}
+      contentContainerStyle={styles.espacoInferiorExtra}
+      keyboardShouldPersistTaps="handled"
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
     >
       <Text style={styles.subtitle}>
@@ -315,6 +317,9 @@ export function PendenciasScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   container: { flex: 1, backgroundColor: colors.background, padding: 16 },
+  // Folga no fim da rolagem: sem ela o último campo não tem para onde
+  // subir e o teclado cobre (Android edge-to-edge não encolhe a janela).
+  espacoInferiorExtra: { paddingBottom: 140 },
   subtitle: { fontSize: 13, color: colors.textSecondary, marginBottom: 16, lineHeight: 18, marginTop: 4 },
   empty: { color: colors.textSecondary },
   cardTitulo: { fontSize: 13, fontWeight: '700', color: colors.textPrimary, marginBottom: 8 },

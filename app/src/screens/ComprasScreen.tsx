@@ -331,7 +331,7 @@ export function ComprasScreen() {
 
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-    <ScrollView style={styles.container}>
+    <ScrollView style={styles.container} contentContainerStyle={styles.espacoInferiorExtra} keyboardShouldPersistTaps="handled">
       <Text style={styles.title}>🛒 Sugestão de compras</Text>
       <Text style={styles.subtitle}>
         Calcula quanto repor por produto comparando estoque atual com a demanda média de venda recente.
@@ -737,6 +737,9 @@ export function ComprasScreen() {
       )}
 
       <Modal visible={modalOutrosAberto} transparent animationType="fade" onRequestClose={() => setModalOutrosAberto(false)}>
+        {/* O KeyboardAvoidingView da tela não alcança o Modal: sem este, a
+            observação e o Confirmar podiam ficar debaixo do teclado. */}
+        <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <Pressable style={styles.modalFundo} onPress={() => setModalOutrosAberto(false)}>
           <Pressable style={styles.modalCartao} onPress={(e) => e.stopPropagation()}>
             <Text style={styles.cardTitulo}>Classificar como "Outros"</Text>
@@ -759,6 +762,7 @@ export function ComprasScreen() {
             </View>
           </Pressable>
         </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
     </ScrollView>
     </KeyboardAvoidingView>
@@ -768,6 +772,9 @@ export function ComprasScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   container: { flex: 1, backgroundColor: colors.background, padding: 16 },
+  // Folga no fim da rolagem: sem ela o último campo não tem para onde
+  // subir e o teclado cobre (Android edge-to-edge não encolhe a janela).
+  espacoInferiorExtra: { paddingBottom: 140 },
   title: { fontSize: 20, fontWeight: '700', color: colors.textPrimary },
   subtitle: { fontSize: 13, color: colors.textSecondary, marginBottom: 16, lineHeight: 18 },
   empty: { color: colors.textSecondary },

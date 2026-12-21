@@ -349,6 +349,7 @@ export function PrecificacaoScreen() {
     <FlatList
       style={styles.container}
       contentContainerStyle={styles.listContent}
+      keyboardShouldPersistTaps="handled"
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       data={visiveis}
       keyExtractor={(item) => String(item.produto.codigo)}
@@ -531,7 +532,9 @@ export function PrecificacaoScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   container: { flex: 1, backgroundColor: colors.background },
-  listContent: { padding: 16 },
+  // paddingBottom: o "Novo preço" do último card precisa de folga para
+  // subir acima do teclado.
+  listContent: { padding: 16, paddingBottom: 140 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 20, fontWeight: '700', color: colors.textPrimary },
   subtitle: { fontSize: 13, color: colors.textSecondary, marginBottom: 14, lineHeight: 18 },

@@ -1095,7 +1095,7 @@ function TelaRankingGestor() {
 
   if (modo === 'nova') {
     return (
-      <ScrollView style={styles.telaFlex} contentContainerStyle={styles.formConteudo}>
+      <ScrollView style={styles.telaFlex} contentContainerStyle={styles.formConteudo} keyboardShouldPersistTaps="handled">
         <Pressable style={styles.voltar} onPress={() => setModo('lista')} hitSlop={8}>
           <Ionicons name="arrow-back" size={18} color={colors.navy} />
           <Text style={styles.voltarTexto}>Ranking e premiação</Text>
@@ -1296,7 +1296,8 @@ const styles = StyleSheet.create({
   telaFlex: { flex: 1 },
   listaFlex: { flex: 1 },
   listaConteudo: { paddingBottom: 12 },
-  formConteudo: { paddingBottom: 24 },
+  // Folga para os últimos campos do formulário subirem acima do teclado.
+  formConteudo: { paddingBottom: 140 },
   rodapeFixo: {
     paddingTop: 10,
     borderTopWidth: StyleSheet.hairlineWidth,

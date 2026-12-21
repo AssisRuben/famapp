@@ -11,6 +11,7 @@ import {
   PanResponder,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Switch,
   Text,
@@ -1833,8 +1834,11 @@ function VincularCliente({ conversa, aoFechar, aoVincular }: VincularClienteProp
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={aoFechar}>
+      {/* Modal fica fora do KeyboardAvoidingView da conversa: sem este, os
+          resultados e o Fechar ficavam debaixo do teclado no Android. */}
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <Pressable style={styles.modalFundo} onPress={aoFechar}>
-        <Pressable style={styles.modal} onPress={() => {}}>
+        <Pressable style={[styles.modal, styles.modalComTeclado]} onPress={() => {}}>
           <Text style={styles.modalTitulo}>Vincular ao cadastro</Text>
           <Text style={styles.modalDetalhe}>
             {formatarTelefone(conversa.telefone)}
@@ -1862,22 +1866,25 @@ function VincularCliente({ conversa, aoFechar, aoVincular }: VincularClienteProp
           {!buscando && termoLimpo.length >= 2 && resultados.length === 0 && (
             <Text style={styles.modalDetalhe}>Nenhum cliente encontrado.</Text>
           )}
-          {resultados.map((c) => (
-            <Pressable key={c.codigo} style={styles.resultado} onPress={() => aoVincular(c.codigo)}>
-              <Text style={styles.resultadoNome} numberOfLines={1}>
-                {c.nome}
-              </Text>
-              <Text style={styles.modalDetalhe}>
-                {c.codigo}
-                {c.telefone ? ` · ${c.telefone}` : ''}
-              </Text>
-            </Pressable>
-          ))}
+          <ScrollView style={styles.resultadosLista} keyboardShouldPersistTaps="handled">
+            {resultados.map((c) => (
+              <Pressable key={c.codigo} style={styles.resultado} onPress={() => aoVincular(c.codigo)}>
+                <Text style={styles.resultadoNome} numberOfLines={1}>
+                  {c.nome}
+                </Text>
+                <Text style={styles.modalDetalhe}>
+                  {c.codigo}
+                  {c.telefone ? ` · ${c.telefone}` : ''}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
           <Pressable style={styles.modalFechar} onPress={aoFechar}>
             <Text style={styles.botaoTexto}>Fechar</Text>
           </Pressable>
         </Pressable>
       </Pressable>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -2177,6 +2184,10 @@ const styles = StyleSheet.create({
   },
   modalFundo: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', alignItems: 'center', justifyContent: 'center', padding: 16 },
   modal: { width: '100%', maxWidth: 420, backgroundColor: colors.white, borderRadius: 14, padding: 16, gap: 10 },
+  // Com o teclado aberto a janela encolhe; a lista de resultados rola em
+  // vez de empurrar o botão Fechar para fora da tela.
+  modalComTeclado: { maxHeight: '100%' },
+  resultadosLista: { flexGrow: 0, flexShrink: 1 },
   modalTitulo: { fontSize: 16, fontWeight: '700', color: colors.textPrimary },
   modalDetalhe: { fontSize: 12, color: colors.textSecondary },
   resultado: { paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },

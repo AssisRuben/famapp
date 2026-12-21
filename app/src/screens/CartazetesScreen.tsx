@@ -666,7 +666,7 @@ export function CartazetesScreen() {
 
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-    <ScrollView style={styles.container}>
+    <ScrollView style={styles.container} contentContainerStyle={styles.espacoInferiorExtra} keyboardShouldPersistTaps="handled">
       <Pressable style={styles.voltar} onPress={voltar} hitSlop={8}>
         <Ionicons name="arrow-back" size={18} color={colors.navy} />
         <Text style={styles.voltarTexto}>Cartazetes</Text>
@@ -1088,6 +1088,9 @@ export function CartazetesScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   container: { flex: 1, backgroundColor: colors.background, padding: 16 },
+  // Folga no fim da rolagem: sem ela o último campo não tem para onde
+  // subir e o teclado cobre (Android edge-to-edge não encolhe a janela).
+  espacoInferiorExtra: { paddingBottom: 140 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 20, fontWeight: '700', color: colors.textPrimary },
   subtitle: { fontSize: 13, color: colors.textSecondary, marginBottom: 16, lineHeight: 18 },

@@ -198,6 +198,9 @@ function RegrasDaCasa({
 
   return (
     <Modal visible={visivel} transparent animationType="fade" onRequestClose={onFechar}>
+      {/* O KeyboardAvoidingView da tela não alcança o Modal: sem este, o
+          campo "Nova regra" fica debaixo do teclado no Android. */}
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <View style={styles.modalFundo}>
         <View style={styles.modalCaixa}>
           <View style={styles.modalTopo}>
@@ -280,6 +283,7 @@ function RegrasDaCasa({
           )}
         </View>
       </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -541,7 +545,11 @@ export function AgenteKitsScreen() {
   );
 
   const painelRascunho = (
-    <ScrollView style={[styles.coluna, largo && styles.colunaRascunho]} contentContainerStyle={styles.rascunhoConteudo}>
+    <ScrollView
+      style={[styles.coluna, largo && styles.colunaRascunho]}
+      contentContainerStyle={styles.rascunhoConteudo}
+      keyboardShouldPersistTaps="handled"
+    >
       <Text style={styles.rascunhoTitulo}>Rascunho</Text>
       <Text style={styles.rotulo}>Nome da campanha</Text>
       <TextInput
@@ -578,7 +586,9 @@ export function AgenteKitsScreen() {
   );
 
   return (
-    <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    // Android é edge-to-edge: a janela não encolhe sozinha com o teclado.
+    // Sem behavior no Android, a caixa de mensagem ficava coberta.
+    <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <View style={styles.cabecalho}>
         <View style={styles.cabecalhoTexto}>
           <Text style={styles.title}>🤖 Assistente de promoções</Text>
@@ -651,6 +661,7 @@ export function AgenteKitsScreen() {
 }
 
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
   container: { flex: 1, backgroundColor: colors.background },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   cabecalho: { flexDirection: 'row', alignItems: 'flex-end', flexWrap: 'wrap', gap: 12, padding: 16, paddingBottom: 8 },
@@ -725,7 +736,9 @@ const styles = StyleSheet.create({
   },
   botaoEnviar: { backgroundColor: colors.navy, borderRadius: 10, width: 44, height: 40, alignItems: 'center', justifyContent: 'center' },
   desabilitado: { opacity: 0.5 },
-  rascunhoConteudo: { padding: 16, paddingBottom: 32 },
+  // Folga embaixo: o último campo do rascunho precisa ter para onde subir
+  // quando o teclado abre.
+  rascunhoConteudo: { padding: 16, paddingBottom: 140 },
   rascunhoTitulo: { fontSize: 15, fontWeight: '700', color: colors.textPrimary, marginBottom: 10 },
   input: {
     backgroundColor: colors.white,
@@ -764,7 +777,9 @@ const styles = StyleSheet.create({
   modalTopo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   modalTitulo: { fontSize: 17, fontWeight: '700', color: colors.textPrimary },
   modalDica: { fontSize: 12, color: colors.textSecondary, lineHeight: 17, marginTop: 6, marginBottom: 12 },
-  modalLista: { maxHeight: 360, marginBottom: 10 },
+  // flexShrink: com o teclado aberto a caixa encolhe; a lista cede espaço
+  // para o campo "Nova regra" continuar à vista.
+  modalLista: { maxHeight: 360, flexShrink: 1, marginBottom: 10 },
   regraLinha: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   regraPausada: { opacity: 0.5 },
   regraTexto: {

@@ -1,5 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { repository } from '../data';
 import { alertar, confirmar } from '../lib/alert';
@@ -159,6 +171,9 @@ export function GerenciarRespostas({ respostas, ehGestor, aoFechar, aoMudar }: G
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={edicao ? () => setEdicao(null) : aoFechar}>
+      {/* Modal fica fora do KeyboardAvoidingView do chat: sem este, o campo
+          Mensagem e o botão Salvar ficavam debaixo do teclado no Android. */}
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <View style={styles.fundo}>
         <View style={styles.janela}>
           {edicao ? (
@@ -245,6 +260,7 @@ export function GerenciarRespostas({ respostas, ehGestor, aoFechar, aoMudar }: G
           )}
         </View>
       </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

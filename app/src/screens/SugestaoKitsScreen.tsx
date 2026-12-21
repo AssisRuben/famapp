@@ -1,5 +1,15 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import { repository } from '../data';
@@ -669,7 +679,8 @@ export function SugestaoKitsScreen() {
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.conteudo}>
+    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <ScrollView style={styles.container} contentContainerStyle={styles.conteudo} keyboardShouldPersistTaps="handled">
       <Text style={styles.title}>🧺 Kits sugeridos</Text>
       <Text style={styles.subtitle}>
         {modo === 'diferentes'
@@ -875,12 +886,16 @@ export function SugestaoKitsScreen() {
         }}
       />
     </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
   container: { flex: 1, backgroundColor: colors.background },
-  conteudo: { padding: 16, paddingBottom: 32 },
+  // "Nome da campanha" é o último campo da tela: precisa de folga embaixo
+  // para subir acima do teclado.
+  conteudo: { padding: 16, paddingBottom: 140 },
   title: { fontSize: 20, fontWeight: '700', color: colors.textPrimary, marginBottom: 4 },
   subtitle: { fontSize: 13, color: colors.textSecondary, marginBottom: 14, lineHeight: 18 },
   empty: { color: colors.textSecondary },

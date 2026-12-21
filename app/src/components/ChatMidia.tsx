@@ -3,8 +3,10 @@ import { ImagemChat } from './ImagemChat';
 import {
   ActivityIndicator,
   Image,
+  KeyboardAvoidingView,
   Linking,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -376,6 +378,9 @@ export function PreviaArquivo({ arquivo, destinatario, aoFechar, aoEnviar }: Pre
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={aoFechar}>
+      {/* Modal fica fora do KeyboardAvoidingView do chat: sem este, a legenda
+          ficava debaixo do teclado no Android. */}
+      <KeyboardAvoidingView style={styles.previaTeclado} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <View style={styles.previaFundo}>
         <View style={styles.previa}>
           <Text style={styles.previaTitulo} numberOfLines={1}>
@@ -424,6 +429,7 @@ export function PreviaArquivo({ arquivo, destinatario, aoFechar, aoEnviar }: Pre
           </View>
         </View>
       </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -492,12 +498,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 16,
   },
-  previa: { width: '100%', maxWidth: 460, backgroundColor: colors.white, borderRadius: 14, padding: 16, gap: 12 },
+  previaTeclado: { flex: 1 },
+  // maxHeight + flexShrink na imagem/capa: com o teclado aberto a prévia
+  // encolhe a imagem em vez de empurrar legenda e botões para fora da tela.
+  previa: { width: '100%', maxWidth: 460, maxHeight: '100%', backgroundColor: colors.white, borderRadius: 14, padding: 16, gap: 12 },
   previaTitulo: { fontSize: 16, fontWeight: '700', color: colors.textPrimary },
-  previaImagem: { width: '100%', height: 300, borderRadius: 8, backgroundColor: colors.background },
+  previaImagem: { width: '100%', height: 300, flexShrink: 1, minHeight: 80, borderRadius: 8, backgroundColor: colors.background },
   // capa do PDF: folha branca sobre fundo cinza, como no WhatsApp
   previaCapa: {
     height: 320,
+    flexShrink: 1,
+    minHeight: 80,
     borderRadius: 8,
     backgroundColor: colors.background,
     borderWidth: 1,
