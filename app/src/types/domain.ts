@@ -683,6 +683,11 @@ export interface CampanhaProduto {
   // Papel no mix do motor (22/10/2026, ver
   // supabase/migracao_motor_papeis.sql). Ausente/null = campanha manual.
   papel?: PapelCampanha | null;
+  // Nome legível pro cartaz (21/12/2026, tabela produto_nome_cartaz —
+  // é do PRODUTO, vale pra toda campanha). null = sem nome próprio, o
+  // cartaz usa nomeProduto (Trier). undefined = não carregado (lista
+  // leve, sugestão nova) — salvarCampanha não mexe no que está gravado.
+  nomeCartaz?: string | null;
 }
 
 export type BracoCampanha = 'desconto' | 'incentivo' | 'controle';
@@ -708,6 +713,8 @@ export interface KitMultiProdutoItem {
 
 export interface KitMultiProduto {
   id: string;
+  // Nome no cartaz (21/12/2026). null = cartaz junta os nomes dos
+  // produtos com "+".
   nome: string | null;
   tipoPrecificacao: TipoPrecificacaoKit;
   // Exatamente um dos dois é não-nulo, conforme tipoPrecificacao.
@@ -762,12 +769,16 @@ export interface Campanha {
   // 'proposta'; só o gestor aprova/rejeita. Campanha manual nasce
   // 'aprovada'. Só 'aprovada' vale pra cartaz, .txt, alertas e métricas.
   status: StatusCampanha;
-  origem: 'manual' | 'motor';
+  // 'agente' (21/12/2026): montada pelo assistente de kits, nasce
+  // 'proposta' e passa pela mesma aprovação do motor.
+  origem: OrigemCampanha;
   quantidadeVendida: number;
   valorVendido: number;
 }
 
 export type StatusCampanha = 'proposta' | 'aprovada' | 'rejeitada';
+
+export type OrigemCampanha = 'manual' | 'motor' | 'agente';
 
 export interface SalvarCampanhaInput {
   id?: string;
@@ -776,6 +787,35 @@ export interface SalvarCampanhaInput {
   dataFim: string;
   produtos: CampanhaProduto[];
   kits: KitMultiProduto[];
+  // Só na criação (sem id). Ausente = 'aprovada'/'manual', como sempre.
+  status?: StatusCampanha;
+  origem?: OrigemCampanha;
+}
+
+// Produto do catálogo com a venda dos últimos 30 dias — base da busca
+// do assistente de kits (precoPraticado já preenchido).
+export interface ProdutoComVenda {
+  produto: ProdutoCatalogo;
+  quantidadeVendida30d: number;
+}
+
+// Conversa com o assistente de kits (21/12/2026), no formato de chat
+// da OpenAI. A função agente-kits só repassa; quem executa as
+// ferramentas é o app (lib/agenteKits.ts).
+export interface ChamadaFerramentaAgente {
+  id: string;
+  type: 'function';
+  function: { name: string; arguments: string };
+}
+
+export type MensagemAgente =
+  | { role: 'system' | 'user'; content: string }
+  | { role: 'assistant'; content: string | null; tool_calls?: ChamadaFerramentaAgente[] }
+  | { role: 'tool'; tool_call_id: string; content: string };
+
+export interface FerramentaAgente {
+  type: 'function';
+  function: { name: string; description: string; parameters: Record<string, unknown> };
 }
 
 // Um cartaz por grupo (mesmo nome-base + preço + validade) — o

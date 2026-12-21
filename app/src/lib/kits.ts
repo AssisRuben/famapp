@@ -112,6 +112,23 @@ export function margemResultanteKitProdutoUnico(
   };
 }
 
+// "Por"/"% off" equivalentes por unidade de um kit de produto único —
+// o resumo que campanha_produtos guarda (preco_promocional/
+// percentual_desconto) e de onde o preço regular é derivado ao
+// recarregar. Precisa acompanhar toda mudança no kit; antes só a tela
+// de Kits calculava, e editar o kit em Cartazetes deixava o resumo velho.
+export function resumoUnitarioDoKit(
+  kit: KitPromocao,
+  precoRegular: number,
+  custoMedio: number
+): { precoPromocional: number; percentualDesconto: number } {
+  const { precoMedioUnidade } = margemResultanteKitProdutoUnico(kit, precoRegular, custoMedio);
+  return {
+    precoPromocional: precoMedioUnidade,
+    percentualDesconto: precoRegular > 0 ? round2(((precoRegular - precoMedioUnidade) / precoRegular) * 100) : 0,
+  };
+}
+
 // Mesma ideia, pro kit MULTI-produto — custo e preço final já
 // resolvidos a partir de kit.produtos (cada um já traz seu próprio
 // precoRegular/custoMedio).
@@ -142,4 +159,28 @@ export function descricaoKitMultiProduto(kit: KitMultiProduto): string {
     return `Leve ${nomes} com ${kit.percentualDescontoItem.toLocaleString('pt-BR')}% OFF no combo`;
   }
   return nomes;
+}
+
+// Textos do CARTAZ (21/12/2026). Diferentes das descrições acima, que
+// são frases completas pra lista da tela: no cartaz o nome já está no
+// corpo e o preço já está na linha do POR, então a faixa vermelha só
+// diz a mecânica da oferta. Antes o kit de vários produtos repetia os
+// nomes na faixa (empurrando o preço pra fora do cartaz) e o "3 por
+// R$ 29,90" repetia o preço logo acima do POR R$ 29,90.
+export function tituloCartazKit(kit: KitPromocao): string {
+  if (kit.tipoPrecificacao === 'preco_fixo') return `Leve ${kit.quantidadeMinima} unidades`;
+  return descricaoKit(kit);
+}
+
+export function nomeCartazKitMultiProduto(kit: KitMultiProduto): string {
+  const nome = kit.nome?.trim();
+  if (nome) return nome;
+  return kit.produtos.map((p) => (p.quantidade > 1 ? `${p.quantidade}x ${p.nomeProduto}` : p.nomeProduto)).join(' + ');
+}
+
+export function tituloCartazKitMultiProduto(kit: KitMultiProduto): string {
+  if (kit.tipoPrecificacao === 'percentual' && (kit.percentualDescontoItem ?? 0) > 0) {
+    return `Combo com ${kit.percentualDescontoItem!.toLocaleString('pt-BR')}% OFF`;
+  }
+  return 'Leve o combo';
 }

@@ -18,6 +18,7 @@ import { ReceitasScreen } from '../screens/ReceitasScreen';
 import { CampanhasScreen } from '../screens/CampanhasScreen';
 import { CartazetesScreen } from '../screens/CartazetesScreen';
 import { SugestaoKitsScreen } from '../screens/SugestaoKitsScreen';
+import { AgenteKitsScreen } from '../screens/AgenteKitsScreen';
 import { ComprasScreen } from '../screens/ComprasScreen';
 import { VendaAdicionalScreen } from '../screens/VendaAdicionalScreen';
 import { VendasComplementaresScreen } from '../screens/VendasComplementaresScreen';
@@ -119,6 +120,7 @@ function AppTabs() {
           { label: 'Campanhas', emoji: '📢', onPress: () => irPara('Campanhas') },
           { label: 'Cartazetes', emoji: '🖨️', onPress: () => irPara('Cartazetes') },
           { label: 'Kits sugeridos', emoji: '🧺', onPress: () => irPara('KitsAfinidade') },
+          { label: 'Assistente de kits', emoji: '🤖', onPress: () => irPara('AgenteKits') },
           { label: 'Compras', emoji: '🛒', onPress: () => irPara('Compras') },
           { label: 'Precificação', emoji: '📊', onPress: () => irPara('Precificacao') },
         ]
@@ -298,6 +300,15 @@ function AppTabs() {
           options={{
             title: 'Kits sugeridos',
             tabBarIcon: ({ focused }) => <TabIcon emoji="🧺" focused={focused} />,
+            ...abaOculta(true),
+          }}
+        />
+        <Tab.Screen
+          name="AgenteKits"
+          component={AgenteKitsScreen}
+          options={{
+            title: 'Assistente de kits',
+            tabBarIcon: ({ focused }) => <TabIcon emoji="🤖" focused={focused} />,
             ...abaOculta(true),
           }}
         />

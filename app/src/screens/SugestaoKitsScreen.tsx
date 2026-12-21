@@ -18,6 +18,7 @@ import {
   descricaoKitMultiProduto,
   margemResultanteKitMultiProduto,
   margemResultanteKitProdutoUnico,
+  resumoUnitarioDoKit,
 } from '../lib/kits';
 import {
   CampanhaProduto,
@@ -607,16 +608,14 @@ export function SugestaoKitsScreen() {
       // no cartaz de verdade é o objeto `kit`.
       const produtosMesmoItem: CampanhaProduto[] = selecionadosMesmo.map((item) => {
         const kit = itemMesmoParaKit(item);
-        const { precoMedioUnidade } = margemResultanteKitProdutoUnico(kit, item.precoRegular, item.custoMedio);
-        const percentualDesconto =
-          item.precoRegular > 0 ? round2(((item.precoRegular - precoMedioUnidade) / item.precoRegular) * 100) : 0;
+        const { precoPromocional, percentualDesconto } = resumoUnitarioDoKit(kit, item.precoRegular, item.custoMedio);
         return {
           codigoProduto: item.codigoProduto,
           codigoBarras: item.codigoBarras,
           nomeProduto: item.nomeProduto,
           precoRegular: item.precoRegular,
           custoMedio: item.custoMedio,
-          precoPromocional: precoMedioUnidade,
+          precoPromocional,
           percentualDesconto,
           quantidadeCartazes: 1,
           dataInicio,

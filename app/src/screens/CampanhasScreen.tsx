@@ -635,7 +635,13 @@ export function CampanhasScreen() {
               {campanha.status === 'proposta' && (
                 <View style={styles.faixaProposta}>
                   <Text style={styles.faixaPropostaTexto}>
-                    🤖 {campanha.origem === 'motor' ? 'Proposta do motor' : 'Proposta'} · aguardando aprovação
+                    🤖{' '}
+                    {campanha.origem === 'motor'
+                      ? 'Proposta do motor'
+                      : campanha.origem === 'agente'
+                        ? 'Proposta do assistente de kits'
+                        : 'Proposta'}{' '}
+                    · aguardando aprovação
                   </Text>
                 </View>
               )}
@@ -659,7 +665,9 @@ export function CampanhasScreen() {
                 {formatDateBR(campanha.dataInicio)} a {formatDateBR(campanha.dataFim)}
               </Text>
               <Text style={styles.campanhaResumo}>
-                {produtosCartaz.length} produto(s) · {totalCartazes} cartaz(es)
+                {produtosCartaz.length} produto(s)
+                {campanha.kits.length > 0 ? ` · ${campanha.kits.length} combo(s)` : ''} ·{' '}
+                {totalCartazes + campanha.kits.reduce((acc, k) => acc + k.quantidadeCartazes, 0)} cartaz(es)
                 {qtdControle > 0 ? ` · ${qtdControle} em grupo de controle` : ''}
               </Text>
               {campanha.status === 'aprovada' ? (
