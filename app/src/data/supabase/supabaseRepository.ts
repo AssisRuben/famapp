@@ -53,6 +53,7 @@ import {
   ConversaChat,
   AtendimentoChat,
   AlternativasFalta,
+  UsoAvisoFalta,
   CobrancaChat,
   ProdutoAlternativa,
   PessoaEmAtendimento,
@@ -2605,6 +2606,8 @@ class SupabaseRepository implements DataRepository {
       fonte: r.fonte ?? null,
       termo: r.termo ?? null,
       achou: !!r.achou,
+      // banco sem a revisão de 21/12 não manda o campo: segue como antes
+      certeza: r.certeza !== false,
       estoqueEm: r.estoque_em ?? null,
       comNome: lista(r.com_nome),
       equivalentes: lista(r.equivalentes),
@@ -2617,6 +2620,19 @@ class SupabaseRepository implements DataRepository {
     const { error } = await supabase.rpc('chat_registrar_falta_ia', {
       p_conversa: Number(conversaId),
       p_texto: texto,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  async registrarAvisoFaltaChat(conversaId: string, texto: string, uso: UsoAvisoFalta): Promise<void> {
+    const { error } = await supabase.rpc('chat_registrar_aviso_falta', {
+      p_conversa: Number(conversaId),
+      p_texto: texto,
+      p_mostrado: uso.mostrado,
+      p_segurou: uso.segurou,
+      p_usou: uso.usou,
+      p_fechou: uso.fechou,
+      p_aviso: uso.aviso,
     });
     if (error) throw new Error(error.message);
   }

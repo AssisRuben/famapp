@@ -1221,11 +1221,26 @@ export interface AlternativasFalta {
   fonte: 'rascunho' | 'cliente' | null;
   termo: string | null;
   achou: boolean;
+  // false: o produto saiu de uma palavra só entre várias do texto ("tala
+  // para dedo martelo"): o aviso não mostra lista nem segura o enviar
+  certeza: boolean;
   estoqueEm: string | null;
   comNome: ProdutoAlternativa[];
   equivalentes: ProdutoAlternativa[];
   mesmoPrincipio: ProdutoAlternativa[];
   parecidos: ProdutoAlternativa[];
+}
+
+// "Não temos" enviado: o que o aviso mostrou e o que o vendedor fez com ele
+// (supabase/migracao_chat_alternativas_falta.sql, chat_avisos_falta).
+export interface UsoAvisoFalta {
+  mostrado: boolean;
+  segurou: boolean;
+  // código do produto do "Usar" (null = não usou)
+  usou: number | null;
+  fechou: boolean;
+  // resumo do aviso (lib/faltaChat.ts resumoAviso), null = o banco não respondeu
+  aviso: Record<string, unknown> | null;
 }
 
 // Vendedor com "Estou em atendimento" ligado (lista do "Transferir para…").

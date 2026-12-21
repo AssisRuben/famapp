@@ -27,7 +27,7 @@ import { PainelCliente } from '../components/PainelClienteChat';
 import { GerenciarRespostas, SugestoesRespostas } from '../components/RespostasRapidas';
 import { AvatarConversa } from '../components/AvatarConversa';
 import { AvisoFalta } from '../components/AvisoFalta';
-import { juntarFrase, pareceFalta, temOpcao } from '../lib/faltaChat';
+import { juntarFrase, pareceFalta, resumoAviso, temOpcao } from '../lib/faltaChat';
 import { pedirFotos } from '../lib/fotosChat';
 import { repository } from '../data';
 import { colors } from '../theme/colors';
@@ -646,6 +646,15 @@ function Conversa({
   // texto de antes do "Usar": é nele que está o produto que faltou (depois
   // o texto cita também a alternativa)
   const textoDaFalta = useRef<string | null>(null);
+  // para chat_avisos_falta: o último aviso que apareceu na tela e o que o
+  // vendedor fez com ele até enviar
+  const usoAviso = useRef<{ aviso: AlternativasFalta | null; mostrado: boolean; segurou: boolean; usou: number | null; fechou: boolean }>({
+    aviso: null,
+    mostrado: false,
+    segurou: false,
+    usou: null,
+    fechou: false,
+  });
 
   useEffect(() => {
     montada.current = true;
@@ -843,6 +852,7 @@ function Conversa({
       setSegurou(false);
       avisoVisto.current = false;
       textoDaFalta.current = null;
+      usoAviso.current = { aviso: null, mostrado: false, segurou: false, usou: null, fechou: false };
       return;
     }
     let vivo = true;
@@ -862,8 +872,15 @@ function Conversa({
     };
   }, [falta, texto, conversa.id]);
   const avisoVisivel = falta && !avisoFechado ? alternativas : null;
+  useEffect(() => {
+    if (avisoVisivel) {
+      usoAviso.current.aviso = avisoVisivel;
+      usoAviso.current.mostrado = true;
+    }
+  }, [avisoVisivel]);
 
-  const usarAlternativa = (frase: string) => {
+  const usarAlternativa = (frase: string, codigo: number) => {
+    usoAviso.current.usou = codigo;
     textoDaFalta.current ??= texto;
     mudarTexto(juntarFrase(texto, frase));
     setSegurou(false);
@@ -914,12 +931,25 @@ function Conversa({
     // primeiro enviar só chama a atenção; o segundo manda assim mesmo.
     if (avisoVisivel && temOpcao(avisoVisivel) && !avisoVisto.current) {
       avisoVisto.current = true;
+      usoAviso.current.segurou = true;
       setSegurou(true);
       return;
     }
     // "Não temos" enviado: o produto vai para Produto em falta como
     // detectado pela IA (o banco acha qual é; sem produto, não grava)
     if (falta) {
+      const uso = usoAviso.current;
+      repository
+        .registrarAvisoFaltaChat(conversa.id, limpo, {
+          mostrado: uso.mostrado,
+          segurou: uso.segurou,
+          usou: uso.usou,
+          fechou: uso.fechou,
+          aviso: resumoAviso(uso.aviso ?? alternativas),
+        })
+        .catch(() => {
+          // só medição: a mensagem segue mesmo se falhar
+        });
       repository.registrarFaltaIaChat(conversa.id, textoDaFalta.current ?? limpo).catch(() => {
         // a lista de faltas é extra: a mensagem segue mesmo se falhar
       });
@@ -1264,7 +1294,10 @@ function Conversa({
           aviso={avisoVisivel}
           segurou={segurou}
           aoUsar={usarAlternativa}
-          aoFechar={() => setAvisoFechado(true)}
+          aoFechar={() => {
+            usoAviso.current.fechou = true;
+            setAvisoFechado(true);
+          }}
         />
       )}
 

@@ -16,11 +16,15 @@ interface Props {
   aviso: AlternativasFalta;
   // o primeiro "enviar" foi segurado porque há opção no estoque
   segurou: boolean;
-  aoUsar: (frase: string) => void;
+  aoUsar: (frase: string, codigo: number) => void;
   aoFechar: () => void;
 }
 
-export function AvisoFalta({ aviso, segurou, aoUsar, aoFechar }: Props) {
+export function AvisoFalta({ aviso: recebido, segurou, aoUsar, aoFechar }: Props) {
+  // sem certeza do produto, as listas seriam de outro produto: só o lembrete
+  const aviso = recebido.certeza
+    ? recebido
+    : { ...recebido, comNome: [], equivalentes: [], mesmoPrincipio: [], parecidos: [] };
   const outraCaixa = aviso.mesmoPrincipio.filter((p) => p.soEmbalagem);
   const outraDose = aviso.mesmoPrincipio.filter((p) => !p.soEmbalagem);
   const algumaOpcao = temOpcao(aviso);
@@ -39,7 +43,7 @@ export function AvisoFalta({ aviso, segurou, aoUsar, aoFechar }: Props) {
         <Text style={styles.segurou}>Tem opção no estoque. Toque em enviar de novo para mandar assim mesmo.</Text>
       )}
 
-      {aviso.achou && aviso.termo ? (
+      {aviso.achou && aviso.certeza && aviso.termo ? (
         <Text style={styles.origem} numberOfLines={1}>
           {aviso.fonte === 'cliente' ? 'Pelo que o cliente escreveu: ' : 'Produto: '}“{nomeLegivel(aviso.termo)}”
         </Text>
@@ -83,9 +87,11 @@ export function AvisoFalta({ aviso, segurou, aoUsar, aoFechar }: Props) {
         )}
         {!algumaOpcao && (
           <Text style={styles.semOpcao}>
-            {aviso.achou
-              ? 'Não há outra opção no estoque. Ofereça a encomenda ou avise o cliente quando chegar.'
-              : 'Não achei o produto pelo nome. Se der, ofereça outra marca, outro tamanho ou a encomenda.'}
+            {!aviso.achou
+              ? 'Não achei o produto pelo nome. Se der, ofereça outra marca, outro tamanho ou a encomenda.'
+              : !aviso.certeza
+                ? 'Não identifiquei com certeza qual é o produto. Se der, ofereça outra marca, outro tamanho ou a encomenda.'
+                : 'Não há outra opção no estoque. Ofereça a encomenda ou avise o cliente quando chegar.'}
           </Text>
         )}
       </ScrollView>
@@ -108,7 +114,15 @@ function Secao({ titulo, children }: { titulo: string; children: React.ReactNode
   );
 }
 
-function Item({ produto: p, lista, aoUsar }: { produto: ProdutoAlternativa; lista?: Lista; aoUsar?: (frase: string) => void }) {
+function Item({
+  produto: p,
+  lista,
+  aoUsar,
+}: {
+  produto: ProdutoAlternativa;
+  lista?: Lista;
+  aoUsar?: (frase: string, codigo: number) => void;
+}) {
   const usar = lista && aoUsar && podeOferecer(p, lista);
   const bloqueio = lista && !usar ? (p.restrita ? 'troca só com acompanhamento' : p.controlado ? 'com receita: farmacêutica' : null) : null;
   return (
@@ -122,7 +136,7 @@ function Item({ produto: p, lista, aoUsar }: { produto: ProdutoAlternativa; list
       {usar ? (
         <Pressable
           style={styles.usar}
-          onPress={() => aoUsar!(fraseAlternativa(p, lista!))}
+          onPress={() => aoUsar!(fraseAlternativa(p, lista!), p.codigo)}
           accessibilityLabel={`Usar ${nomeLegivel(p.nome)} na mensagem`}
         >
           <Text style={styles.usarTexto}>Usar</Text>

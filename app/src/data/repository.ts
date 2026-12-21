@@ -45,6 +45,7 @@ import {
   ConversaChat,
   AtendimentoChat,
   AlternativasFalta,
+  UsoAvisoFalta,
   CobrancaChat,
   PessoaEmAtendimento,
   EnviarMidiaChatInput,
@@ -397,6 +398,9 @@ export interface DataRepository {
   // "Não temos" enviado: o banco acha o produto e grava em Produto em falta
   // como detectado pela IA (uma vez por produto por dia)
   registrarFaltaIaChat(conversaId: string, texto: string): Promise<void>;
+  // "Não temos" enviado: o que o aviso mostrou e o que o vendedor fez
+  // (chat_avisos_falta), para medir se o aviso ajuda
+  registrarAvisoFaltaChat(conversaId: string, texto: string, uso: UsoAvisoFalta): Promise<void>;
   resolverConversaChat(conversaId: string): Promise<void>;
   // Clientes sem resposta além do limite (supabase/migracao_chat_alertas.sql).
   getAtrasadasChat(): Promise<ConversaChat[]>;

@@ -31,14 +31,34 @@ export function podeOferecer(p: ProdutoAlternativa, lista: 'equivalentes' | 'mes
   return true;
 }
 
+// Sem certeza do produto não há opção a mostrar: a lista seria de outro
+// produto ("tala para dedo martelo" virava oxímetro).
 export function temOpcao(a: AlternativasFalta | null): boolean {
-  if (!a) return false;
+  if (!a || !a.certeza) return false;
   return (
     a.comNome.length > 0 ||
     a.equivalentes.length > 0 ||
     a.parecidos.length > 0 ||
     a.mesmoPrincipio.some((p) => p.soEmbalagem)
   );
+}
+
+// O que vai para chat_avisos_falta: termo, certeza e os códigos que cada
+// lista mostrou (os nomes saem do catálogo na hora de analisar).
+export function resumoAviso(a: AlternativasFalta | null): Record<string, unknown> | null {
+  if (!a) return null;
+  const codigos = (l: ProdutoAlternativa[]) => l.map((p) => p.codigo);
+  return {
+    fonte: a.fonte,
+    termo: a.termo,
+    achou: a.achou,
+    certeza: a.certeza,
+    com_nome: codigos(a.comNome),
+    equivalentes: codigos(a.equivalentes),
+    outra_caixa: codigos(a.mesmoPrincipio.filter((p) => p.soEmbalagem)),
+    outra_dose: codigos(a.mesmoPrincipio.filter((p) => !p.soEmbalagem)),
+    parecidos: codigos(a.parecidos),
+  };
 }
 
 // "INDAPAMIDA 1,5MG 30CP REV L.P" -> "Indapamida 1,5mg 30cp Rev L.p":

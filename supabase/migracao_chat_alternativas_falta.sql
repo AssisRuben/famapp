@@ -1,6 +1,17 @@
 -- ============================================================
 -- CHAT WHATSAPP — alternativa do estoque quando o vendedor vai dizer
--- "não temos" (21/12/2026). Idempotente. Só cria uma função de leitura.
+-- "não temos" (21/12/2026). Idempotente: pode rodar de novo inteira.
+--
+-- Revisão de 21/12 à noite (os 3 "não temos" do dia):
+--  * "Bummies" não achava "BUMMIS": palavra que não casa nada agora aceita
+--    uma letra a mais, a menos ou trocada (passo 2b).
+--  * "tala para dedo martelo" virou BRINQUEDO RATO COM MARTELO: produto
+--    achado por uma palavra só, entre várias do cliente, agora sai com
+--    certeza = false. O aviso mostra, mas não segura o enviar, e não grava
+--    em "Produto em falta" (passo 5).
+--  * O aviso não deixava registro: chat_avisos_falta (fim do arquivo)
+--    guarda cada "não temos" enviado com o que o aviso mostrou e o que o
+--    vendedor fez (segurou, usou, fechou).
 --
 -- Medição de 30/11 a 20/12 (supabase/diagnostico_nao_temos.sql): em 57
 -- de 127 "não temos" o cliente não recebeu nenhuma opção, e essas
@@ -27,12 +38,18 @@
 --  2. Palavras de 4+ letras fora da lista de palavras comuns. Palavra
 --     inteira no nome ou no princípio ativo; se não houver nenhuma, aceita
 --     o começo da palavra sem a última letra (CLONAZEPAN -> CLONAZEPAM).
+--  2b. Ainda sem nada (6+ letras): palavra do nome com as 3 primeiras letras
+--     iguais e uma letra de diferença (BUMMIES -> BUMMIS, HUGGUES -> HUGGIES).
 --  3. Fica com os produtos que casam mais palavras; empate de uma palavra
 --     só, a mais específica (a que casa menos produtos).
 --     Uma palavra só que casa mais de 60 produtos (OLEO, PAMPERS) só vale
 --     com dose ou tamanho junto ("Pampers XG"); sozinha, "não achei".
 --  4. Dose (750MG, 1G), número solto, tamanho (G, XG, P/M) e laboratório
 --     (MEDLEY, EMS...) só servem para estreitar, e valem dos dois textos.
+--  5. Certeza: o produto casa pelo menos metade das palavras do texto que
+--     acharam alguma coisa no catálogo, e, se casa uma palavra só, não há
+--     empate com produto achado por outra palavra. "tala para dedo
+--     martelo": TALA, DEDO e MARTELO acham produtos diferentes -> sem certeza.
 -- O estoque é o do coletor (sync_control 'produto'), não o da hora.
 --
 -- Quando o vendedor envia o "não temos", chat_registrar_falta_ia (no fim
@@ -152,7 +169,29 @@ prefixo as (
   where length(t.termo) >= 6
     and not exists (select 1 from exato e where e.ordem = t.ordem and e.termo = t.termo)
 ),
-casa as (select * from exato union select * from prefixo),
+-- uma letra de diferença (a mais, a menos ou trocada): tirar a letra i dos
+-- dois (mesmo tamanho) ou só do maior tem que dar a mesma palavra
+uma_letra as (
+  select distinct t.ordem, t.fonte, t.termo, c.codigo
+  from termos t
+  join produto_catalogo c on (' ' || c.nome) like ('% ' || left(t.termo, 3) || '%')
+  cross join lateral regexp_split_to_table(c.nome, '[^A-Z0-9]+') w
+  where length(t.termo) >= 6
+    and not exists (select 1 from exato e where e.ordem = t.ordem and e.termo = t.termo)
+    and not exists (select 1 from prefixo p where p.ordem = t.ordem and p.termo = t.termo)
+    and left(w, 3) = left(t.termo, 3)
+    and w <> t.termo
+    and abs(length(w) - length(t.termo)) <= 1
+    and exists (
+      select 1 from generate_series(1, greatest(length(w), length(t.termo))) i
+      where case
+        when length(w) = length(t.termo)
+          then overlay(w placing '' from i for 1) = overlay(t.termo placing '' from i for 1)
+        when length(w) > length(t.termo) then overlay(w placing '' from i for 1) = t.termo
+        else overlay(t.termo placing '' from i for 1) = w
+      end)
+),
+casa as (select * from exato union select * from prefixo union select * from uma_letra),
 -- primeira fonte que achou alguma coisa (texto do vendedor antes do cliente)
 fonte as (select min(ordem) as ordem from casa),
 casa1 as (select c.* from casa c join fonte f using (ordem)),
@@ -187,6 +226,14 @@ pedido as (
 alvo as (
   select c.*, nullif(btrim(coalesce(c.tipo_lista, '')), '') is not null as controlado
   from produto_catalogo c join pedido p using (codigo)
+),
+-- passo 5: o produto casa ao menos metade das palavras que acharam algo, e
+-- produto de uma palavra só não empata com produto de outra palavra
+certeza as (
+  select exists (select 1 from alvo)
+    and coalesce((select max(acertos) from pontos), 0) * 2 >= (select count(*) from por_termo)
+    and not ((select max(acertos) from pontos) = 1
+             and (select count(distinct termo) from pedido) > 1) as ok
 ),
 -- venda dos últimos 30 dias: ordena os parecidos pelo que sai
 saida as (
@@ -282,6 +329,7 @@ select case when not chat_pode_ver() then null else jsonb_build_object(
   'termo', (select min(termo) from pedido),
   'estoque_em', (select last_synced_at from sync_control where entity_name = 'produto'),
   'achou', exists (select 1 from alvo),
+  'certeza', (select ok from certeza),
   'falta', (select to_jsonb(f) from falta f),
   'com_nome', coalesce((select jsonb_agg(to_jsonb(x)) from com_nome x), '[]'::jsonb),
   'equivalentes', coalesce((select jsonb_agg(to_jsonb(x)) from equivalentes x), '[]'::jsonb),
@@ -334,13 +382,17 @@ left join vendedores vd on vd.codigo = perfil_registro.codigo_vendedor;
 create or replace function chat_registrar_falta_ia(p_conversa bigint, p_texto text)
 returns bigint language plpgsql security definer set search_path = public, pg_temp as $$
 declare
+  v_busca jsonb;
   v_falta jsonb;
   v_codigo integer;
   v_hoje date := (now() at time zone 'America/Fortaleza')::date;
   v_id bigint;
 begin
   if not chat_pode_ver() then return null; end if;
-  v_falta := chat_alternativas_falta(p_conversa, p_texto) -> 'falta';
+  v_busca := chat_alternativas_falta(p_conversa, p_texto);
+  -- sem certeza do produto (passo 5), melhor não gravar do que gravar errado
+  if coalesce((v_busca ->> 'certeza')::boolean, false) is not true then return null; end if;
+  v_falta := v_busca -> 'falta';
   if v_falta is null or jsonb_typeof(v_falta) <> 'object' then return null; end if;
   v_codigo := (v_falta ->> 'codigo')::integer;
   -- dois vendedores mandando "não temos" do mesmo produto ao mesmo tempo
@@ -359,6 +411,49 @@ end $$;
 
 revoke execute on function chat_registrar_falta_ia(bigint, text) from public, anon, authenticated;
 grant execute on function chat_registrar_falta_ia(bigint, text) to authenticated;
+
+-- ============================================================
+-- Registro do aviso: uma linha por "não temos" enviado pelo app, com o que
+-- o aviso mostrou (aviso: termo, certeza e os códigos de cada lista) e o
+-- que o vendedor fez. É o que permite medir se o aviso ajuda, e não só se
+-- o vendedor ofereceu alternativa.
+--   mostrado ... o aviso estava na tela em algum momento antes de enviar
+--   segurou .... o primeiro "enviar" foi segurado
+--   usou ....... código do produto do "Usar" (null = não usou)
+--   fechou ..... fechou o aviso no X
+-- Leitura pelo SQL Editor; o app só grava, pela função abaixo.
+-- ============================================================
+create table if not exists chat_avisos_falta (
+  id bigserial primary key,
+  criado_em timestamptz not null default now(),
+  conversa_id bigint references chat_conversas(id) on delete set null,
+  autor uuid,
+  texto text,
+  mostrado boolean not null default false,
+  segurou boolean not null default false,
+  usou integer,
+  fechou boolean not null default false,
+  aviso jsonb
+);
+create index if not exists chat_avisos_falta_criado_em on chat_avisos_falta (criado_em);
+alter table chat_avisos_falta enable row level security;
+
+create or replace function chat_registrar_aviso_falta(
+  p_conversa bigint, p_texto text, p_mostrado boolean, p_segurou boolean,
+  p_usou integer, p_fechou boolean, p_aviso jsonb)
+returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if not chat_pode_ver() then return; end if;
+  insert into chat_avisos_falta (conversa_id, autor, texto, mostrado, segurou, usou, fechou, aviso)
+  values (p_conversa, auth.uid(), left(p_texto, 300), coalesce(p_mostrado, false),
+    coalesce(p_segurou, false), p_usou, coalesce(p_fechou, false),
+    case when pg_column_size(p_aviso) <= 8000 then p_aviso end);
+end $$;
+
+revoke execute on function chat_registrar_aviso_falta(bigint, text, boolean, boolean, integer, boolean, jsonb)
+  from public, anon, authenticated;
+grant execute on function chat_registrar_aviso_falta(bigint, text, boolean, boolean, integer, boolean, jsonb)
+  to authenticated;
 
 notify pgrst, 'reload schema';
 

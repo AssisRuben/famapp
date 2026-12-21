@@ -50,6 +50,7 @@ import {
   ConversaChat,
   AtendimentoChat,
   AlternativasFalta,
+  UsoAvisoFalta,
   CobrancaChat,
   ProdutoAlternativa,
   PessoaEmAtendimento,
@@ -2128,6 +2129,7 @@ class MockRepository implements DataRepository {
       fonte: 'rascunho',
       termo: fralda ? 'MASTERSOFT' : 'INFRALAX',
       achou: true,
+      certeza: true,
       estoqueEm: new Date().toISOString(),
       comNome: [],
       equivalentes: fralda ? [] : [item(2336, 'TORSILAX 30CP', 42, 37.88)],
@@ -2135,6 +2137,8 @@ class MockRepository implements DataRepository {
       parecidos: fralda ? [item(23887, 'ROUP INT CONFORT PANTS G/XG 16', 3, 38.99)] : [],
     };
   }
+
+  async registrarAvisoFaltaChat(_conversaId: string, _texto: string, _uso: UsoAvisoFalta): Promise<void> {}
 
   async registrarFaltaIaChat(conversaId: string, texto: string): Promise<void> {
     const fralda = /fralda|mastersoft|confort/i.test(texto);
