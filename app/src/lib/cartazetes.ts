@@ -29,7 +29,14 @@ export function agruparParaCartazetes(produtos: CampanhaProduto[]): GrupoCartaze
 
   for (const produto of produtos) {
     const { nomeBase, variante } = separarNomeEVariante(produto.nomeProduto);
-    const chave = `${nomeBase}__${produto.precoPromocional}__${produto.dataInicio}__${produto.dataFim}`;
+    // Tipo e configuração do kit também entram (21/12/2026): duas
+    // variantes com o mesmo preço mas kits diferentes viravam um cartaz
+    // só, mostrando o kit da primeira para as duas.
+    const assinaturaKit =
+      produto.tipoPromocao === 'kit' && produto.kit
+        ? `kit:${produto.kit.quantidadeMinima}:${produto.kit.tipoPrecificacao}:${produto.kit.percentualDescontoItem ?? ''}:${produto.kit.precoFixo ?? ''}`
+        : produto.tipoPromocao;
+    const chave = `${nomeBase}__${assinaturaKit}__${produto.precoPromocional}__${produto.dataInicio}__${produto.dataFim}`;
     const existente = grupos.get(chave);
 
     if (existente) {
@@ -62,4 +69,11 @@ export function agruparParaCartazetes(produtos: CampanhaProduto[]): GrupoCartaze
   }
 
   return Array.from(grupos.values()).sort((a, b) => a.nomeBase.localeCompare(b.nomeBase));
+}
+
+// Nome que vai impresso: o "nome no cartaz" do primeiro produto do grupo
+// que tiver um, senão o nome do Trier (nomeBase). O agrupamento continua
+// pelo nome do Trier, que é o que identifica a família de variantes.
+export function nomeExibidoGrupo(grupo: GrupoCartazete): string {
+  return grupo.produtos.find((p) => p.nomeCartaz?.trim())?.nomeCartaz?.trim() ?? grupo.nomeBase;
 }

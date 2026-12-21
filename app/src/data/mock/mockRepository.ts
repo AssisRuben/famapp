@@ -4,6 +4,9 @@ import {
   AtividadeChecklist,
   Campanha,
   CampanhaComplementar,
+  FerramentaAgente,
+  MensagemAgente,
+  ProdutoComVenda,
   CampanhaVendaAdicional,
   ChecklistItemStatus,
   ClienteBusca,
@@ -1247,6 +1250,19 @@ class MockRepository implements DataRepository {
     return delay(catalogoProdutosSeed);
   }
 
+  async getCatalogoComVenda(_profile: Profile): Promise<ProdutoComVenda[]> {
+    const vendaPorCodigo = new Map(vendaRecenteSeed.map((v) => [v.codigoProduto, v.quantidadeVendida30d]));
+    return delay(catalogoProdutosSeed.map((produto) => ({ produto, quantidadeVendida30d: vendaPorCodigo.get(produto.codigo) ?? 0 })));
+  }
+
+  // Sem OpenAI no modo de demonstração.
+  async conversarAgenteKits(_mensagens: MensagemAgente[], _ferramentas: FerramentaAgente[]): Promise<MensagemAgente> {
+    return delay({
+      role: 'assistant',
+      content: 'O assistente de kits só funciona conectado ao Supabase (modo de demonstração não chama a OpenAI).',
+    });
+  }
+
   async sugerirProdutosCampanha(_profile: Profile, params: SugestaoCampanhaParams): Promise<ProdutoElegibilidade[]> {
     const vendaRecentePorProduto = new Map(
       vendaRecenteSeed.map((v) => [v.codigoProduto, { quantidadeVendida30d: v.quantidadeVendida30d, diasSemVenda: v.diasSemVenda }])
@@ -1344,8 +1360,8 @@ class MockRepository implements DataRepository {
         // igual a uma campanha recém-criada de verdade.
         quantidadeVendida: 0,
         valorVendido: 0,
-        status: 'aprovada',
-        origem: 'manual',
+        status: input.status ?? 'aprovada',
+        origem: input.origem ?? 'manual',
         produtos: input.produtos,
         kits: input.kits,
       };

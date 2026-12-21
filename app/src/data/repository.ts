@@ -2,6 +2,9 @@ import {
   AtividadeChecklist,
   Campanha,
   CampanhaComplementar,
+  FerramentaAgente,
+  MensagemAgente,
+  ProdutoComVenda,
   CampanhaVendaAdicional,
   ChecklistItemStatus,
   ClienteBusca,
@@ -280,6 +283,11 @@ export interface DataRepository {
   // categoria escolhida. Precisa do catálogo já carregado pra resolver
   // os códigos-semente (ver lib/afinidadeKits.ts:resolverCodigosSeed).
   sugerirParesAfinidade(profile: Profile, params: SugestaoKitsParams): Promise<SugestaoParAfinidade[]>;
+  // Assistente de kits (21/12/2026): catálogo com preço praticado e
+  // venda de 30 dias, e uma rodada da conversa (função agente-kits,
+  // que guarda a chave da OpenAI e só aceita gestor).
+  getCatalogoComVenda(profile: Profile): Promise<ProdutoComVenda[]>;
+  conversarAgenteKits(mensagens: MensagemAgente[], ferramentas: FerramentaAgente[]): Promise<MensagemAgente>;
   getCampanhas(profile: Profile): Promise<Campanha[]>;
   // Fetch dedicado de UMA campanha (edição) — resolve nome/código de
   // barras de verdade, diferente de getCampanhas (lista, mais leve).

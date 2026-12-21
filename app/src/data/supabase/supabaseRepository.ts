@@ -7,6 +7,10 @@ import {
   AtividadeChecklist,
   Campanha,
   CampanhaComplementar,
+  CampanhaProduto,
+  FerramentaAgente,
+  MensagemAgente,
+  ProdutoComVenda,
   CampanhaVendaAdicional,
   ChecklistItemStatus,
   ClienteBusca,
@@ -106,6 +110,12 @@ import { CLIENTE_SUMIU_DIAS, CLIENTE_SUMIU_MAX_DIAS, filtrarCandidatosAltoValor,
 
 function round2(valor: number): number {
   return Math.round(valor * 100) / 100;
+}
+
+// Tabela ainda não criada (migração não rodada): PGRST205 é o PostgREST
+// sem a tabela no cache de schema; 42P01 é o Postgres direto.
+function tabelaNaoExiste(error: { code?: string } | null): boolean {
+  return error?.code === 'PGRST205' || error?.code === '42P01';
 }
 
 // Linha de vw_clientes_produtos / vw_clientes_produtos_vendedor.
@@ -1499,6 +1509,48 @@ class SupabaseRepository implements DataRepository {
     return sugerirCandidatos(catalogo, vendaPorProduto, params, codigosEmCampanhaAtiva);
   }
 
+  async getCatalogoComVenda(_profile: Profile): Promise<ProdutoComVenda[]> {
+    const [catalogoLinhas, vendaLinhas, mapaPreco] = await Promise.all([
+      this.buscarPaginado((inicio, fim) =>
+        this.queryProdutoCatalogo('*').order('codigo', { ascending: true }).range(inicio, fim)
+      ),
+      this.buscarPaginado((inicio, fim) =>
+        supabase
+          .from('vw_venda_recente_produto')
+          .select('codigo_produto, quantidade_vendida_30d')
+          .order('codigo_produto', { ascending: true })
+          .range(inicio, fim)
+      ),
+      this.getMapaPrecoPraticado(),
+    ]);
+    const vendaPorProduto = new Map(vendaLinhas.map((r: any) => [r.codigo_produto, Number(r.quantidade_vendida_30d) || 0]));
+    return catalogoLinhas.map((r: any) => ({
+      produto: mapearProdutoCatalogo(r, mapaPreco),
+      quantidadeVendida30d: vendaPorProduto.get(r.codigo) ?? 0,
+    }));
+  }
+
+  // Uma rodada do assistente de kits: a função agente-kits confere se é
+  // gestor, chama a OpenAI com a chave que só ela tem e devolve a
+  // resposta (texto e/ou pedidos de ferramenta, que o app executa).
+  async conversarAgenteKits(mensagens: MensagemAgente[], ferramentas: FerramentaAgente[]): Promise<MensagemAgente> {
+    const { data, error } = await supabase.functions.invoke('agente-kits', { body: { mensagens, ferramentas } });
+    if (error) {
+      // FunctionsHttpError traz o corpo da resposta em error.context.
+      let detalhe = error.message;
+      try {
+        const corpo = await (error as any).context?.json?.();
+        if (corpo?.erro) detalhe = corpo.erro;
+      } catch {
+        // corpo não é JSON: fica a mensagem genérica
+      }
+      throw new Error(detalhe);
+    }
+    const mensagem = (data as { mensagem?: MensagemAgente })?.mensagem;
+    if (!mensagem) throw new Error('O assistente não respondeu. Tente de novo.');
+    return mensagem;
+  }
+
   async sugerirParesAfinidade(_profile: Profile, params: SugestaoKitsParams): Promise<SugestaoParAfinidade[]> {
     const [catalogoLinhas, mapaPreco] = await Promise.all([
       this.buscarPaginado((inicio, fim) =>
@@ -1558,6 +1610,8 @@ class SupabaseRepository implements DataRepository {
     // filtroId, busca só os códigos daquela campanha via `.in()` — uma
     // consulta rápida e direta, sem paginação.
     let catalogoPorCodigo = new Map<number, any>();
+    let nomeCartazPorCodigo: Map<number, string> | null = null;
+    let precoPraticadoPorCodigo = new Map<number, number>();
     if (filtroId !== undefined) {
       const codigos = [
         ...new Set([
@@ -1572,11 +1626,16 @@ class SupabaseRepository implements DataRepository {
         ]),
       ];
       if (codigos.length > 0) {
-        const { data: produtos, error: erroProdutos } = await this.queryProdutoCatalogo(
-          'codigo, codigo_barras, nome, preco_venda, custo_medio'
-        ).in('codigo', codigos);
+        const [{ data: produtos, error: erroProdutos }, { data: praticados, error: erroPraticados }, nomes] = await Promise.all([
+          this.queryProdutoCatalogo('codigo, codigo_barras, nome, preco_venda, custo_medio').in('codigo', codigos),
+          supabase.from('vw_preco_praticado_atual').select('codigo_produto, preco_praticado').in('codigo_produto', codigos),
+          this.getNomesCartaz(codigos),
+        ]);
         if (erroProdutos) throw erroProdutos;
+        if (erroPraticados) throw erroPraticados;
         catalogoPorCodigo = new Map((produtos ?? []).map((p: any) => [p.codigo, p]));
+        precoPraticadoPorCodigo = new Map((praticados ?? []).map((p: any) => [p.codigo_produto, Number(p.preco_praticado)]));
+        nomeCartazPorCodigo = nomes;
       }
     }
 
@@ -1587,7 +1646,7 @@ class SupabaseRepository implements DataRepository {
       dataFim: c.data_fim,
       criadaEm: c.created_at,
       status: c.status ?? 'aprovada',
-      origem: c.origem === 'motor' ? 'motor' : 'manual',
+      origem: c.origem === 'motor' || c.origem === 'agente' ? c.origem : 'manual',
       quantidadeVendida: desempenhoPorCampanha.get(c.id)?.quantidade ?? 0,
       valorVendido: desempenhoPorCampanha.get(c.id)?.valor ?? 0,
       produtos: (c.campanha_produtos ?? []).map((cp: any) => {
@@ -1615,6 +1674,8 @@ class SupabaseRepository implements DataRepository {
           tipoPromocao: cp.tipo_promocao === 'kit' ? 'kit' : 'unitario',
           braco: cp.braco ?? 'desconto',
           papel: cp.papel ?? null,
+          // undefined na lista leve (não carregado); null = sem nome próprio.
+          nomeCartaz: nomeCartazPorCodigo ? nomeCartazPorCodigo.get(cp.codigo_produto) ?? null : undefined,
           kit:
             cp.tipo_promocao === 'kit' && cp.kit_quantidade_minima != null
               ? {
@@ -1641,12 +1702,60 @@ class SupabaseRepository implements DataRepository {
             codigoProduto: kp.codigo_produto,
             nomeProduto: produto?.nome ?? (filtroId !== undefined ? `Produto ${kp.codigo_produto}` : ''),
             quantidade: kp.quantidade,
-            precoRegular: produto?.preco_venda != null ? Number(produto.preco_venda) : 0,
+            // Preço praticado, igual à tela de Kits quando montou o kit
+            // (21/12/2026). Antes vinha a tabela (preco_venda), muitas
+            // vezes fictícia: kit percentual reaberto aqui mostrava outro
+            // DE/POR no cartaz do que o gestor tinha aprovado.
+            precoRegular:
+              precoPraticadoPorCodigo.get(kp.codigo_produto) ??
+              (produto?.preco_venda != null ? Number(produto.preco_venda) : 0),
             custoMedio: produto?.custo_medio != null ? Number(produto.custo_medio) : 0,
           };
         }),
       })),
     }));
+  }
+
+  // Nome no cartaz por produto (migracao_nome_cartaz.sql). Enquanto a
+  // migração não foi rodada, a tabela não existe: devolve mapa vazio em
+  // vez de quebrar Cartazetes/Campanhas inteiras por causa de um campo
+  // opcional.
+  private async getNomesCartaz(codigos: number[]): Promise<Map<number, string>> {
+    const { data, error } = await supabase.from('produto_nome_cartaz').select('codigo_produto, nome').in('codigo_produto', codigos);
+    if (error) {
+      if (tabelaNaoExiste(error)) return new Map();
+      throw error;
+    }
+    return new Map((data ?? []).map((r: any) => [r.codigo_produto, r.nome]));
+  }
+
+  // undefined = não mexe (produto veio de sugestão nova ou da lista
+  // leve); null/vazio = apaga o nome próprio; texto = grava.
+  private async salvarNomesCartaz(produtos: CampanhaProduto[]): Promise<void> {
+    const gravar = new Map<number, string>();
+    const apagar = new Set<number>();
+    for (const p of produtos) {
+      if (p.nomeCartaz === undefined) continue;
+      const nome = p.nomeCartaz?.trim() ?? '';
+      if (nome) gravar.set(p.codigoProduto, nome);
+      else apagar.add(p.codigoProduto);
+    }
+    if (apagar.size > 0) {
+      const { error } = await supabase.from('produto_nome_cartaz').delete().in('codigo_produto', [...apagar]);
+      if (error && !(tabelaNaoExiste(error) && gravar.size === 0)) throw error;
+    }
+    if (gravar.size > 0) {
+      const { error } = await supabase.from('produto_nome_cartaz').upsert(
+        [...gravar].map(([codigo_produto, nome]) => ({ codigo_produto, nome, atualizado_em: new Date().toISOString() })),
+        { onConflict: 'codigo_produto' }
+      );
+      if (error) {
+        if (tabelaNaoExiste(error)) {
+          throw new Error('O "Nome no cartaz" ainda não está ativo no banco: rode supabase/migracao_nome_cartaz.sql no Supabase.');
+        }
+        throw error;
+      }
+    }
   }
 
   async getCampanhas(_profile: Profile): Promise<Campanha[]> {
@@ -1683,11 +1792,22 @@ class SupabaseRepository implements DataRepository {
       const { error: deleteKitsError } = await supabase.from('campanha_kits').delete().eq('campanha_id', campanhaId);
       if (deleteKitsError) throw deleteKitsError;
     } else {
+      const status = input.status ?? 'aprovada';
       const { data, error } = await supabase
         .from('campanhas')
-        .insert({ nome: input.nome, data_inicio: input.dataInicio, data_fim: input.dataFim })
+        .insert({
+          nome: input.nome,
+          data_inicio: input.dataInicio,
+          data_fim: input.dataFim,
+          status,
+          origem: input.origem ?? 'manual',
+          proposta_em: status === 'proposta' ? new Date().toISOString() : null,
+        })
         .select('id')
         .single();
+      if (error?.code === '23514' && input.origem === 'agente') {
+        throw new Error('O banco ainda não aceita campanha do assistente: rode supabase/migracao_agente_kits.sql no Supabase.');
+      }
       if (error || !data) throw error ?? new Error('Falha ao criar campanha.');
       campanhaId = data.id;
     }
@@ -1752,6 +1872,8 @@ class SupabaseRepository implements DataRepository {
         if (erroKitProdutos) throw erroKitProdutos;
       }
     }
+
+    await this.salvarNomesCartaz(input.produtos);
 
     const [salva] = await this.carregarCampanhas(campanhaId);
     if (!salva) throw new Error('Campanha salva mas não encontrada ao recarregar.');

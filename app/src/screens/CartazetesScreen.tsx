@@ -19,12 +19,20 @@ import { LoadingFarmacia } from '../components/LoadingFarmacia';
 import { ComparativoCustoVenda } from '../components/ComparativoCustoVenda';
 import { colors } from '../theme/colors';
 import { formatBRL, formatDateBR, formatDateCurtoBR, formatDecimalBR, parseDateBR, parseDecimalBR } from '../lib/format';
-import { agruparParaCartazetes } from '../lib/cartazetes';
-import { CartazesPorPagina, gerarHtmlCartazes } from '../lib/cartazHtml';
+import { agruparParaCartazetes, nomeExibidoGrupo } from '../lib/cartazetes';
+import { CartazesPorPagina, gerarHtmlCartazes, gerarHtmlPreviaCartaz, PREVIA_PROPORCAO } from '../lib/cartazHtml';
 import { imprimirHtmlNoWeb } from '../lib/printWeb';
 import { exportarTxtCampanha } from '../lib/exportarTxtCampanha';
-import { alertar } from '../lib/alert';
-import { descricaoKit, descricaoKitMultiProduto, margemResultanteKitMultiProduto, margemResultanteKitProdutoUnico, PRESETS_KIT } from '../lib/kits';
+import { alertar, confirmar } from '../lib/alert';
+import {
+  descricaoKit,
+  descricaoKitMultiProduto,
+  margemResultanteKitMultiProduto,
+  margemResultanteKitProdutoUnico,
+  nomeCartazKitMultiProduto,
+  PRESETS_KIT,
+  resumoUnitarioDoKit,
+} from '../lib/kits';
 import {
   Campanha,
   CampanhaProduto,
@@ -38,6 +46,46 @@ function round2(valor: number): number {
   return Math.round(valor * 100) / 100;
 }
 
+// Toda mudança no kit de produto único passa por aqui: o resumo por
+// unidade (precoPromocional/percentualDesconto) acompanha o kit. Sem
+// isso o resumo ficava com o valor antigo — e é dele que o preço
+// regular é derivado ao reabrir a campanha e que o cartaz usa se o
+// produto voltar pra desconto normal.
+function comKit(item: CampanhaProduto, kit: KitPromocao): CampanhaProduto {
+  return { ...item, kit, ...resumoUnitarioDoKit(kit, item.precoRegular, item.custoMedio) };
+}
+
+// Base pra detectar alteração não salva (aviso ao voltar).
+function serializarEdicao(itens: CampanhaProduto[], kits: KitMultiProduto[]): string {
+  return JSON.stringify({ itens, kits });
+}
+
+const PREVIA_LARGURA_PX = 240;
+
+// Prévia do cartaz no painel do item — só no navegador (iframe), que é
+// onde a maior parte da equipe usa o app. No celular, a própria tela de
+// impressão do sistema já mostra a prévia.
+function PreviaCartaz({ html }: { html: string }) {
+  if (Platform.OS !== 'web') return null;
+  return (
+    <View style={styles.previaWrap}>
+      <Text style={styles.campoLabel}>Prévia do cartaz</Text>
+      <iframe
+        title="Prévia do cartaz"
+        srcDoc={html}
+        style={{
+          width: PREVIA_LARGURA_PX,
+          height: Math.round(PREVIA_LARGURA_PX * PREVIA_PROPORCAO),
+          border: 'none',
+          borderRadius: 8,
+          background: '#fff',
+          boxShadow: '0 1px 4px rgba(0,0,0,0.15)',
+        }}
+      />
+    </View>
+  );
+}
+
 // Campos do painel expandido que aceitam texto formatado (vírgula
 // decimal, data BR) diferente do valor numérico/ISO guardado no item —
 // digitação livre num buffer à parte, valor canônico só é recalculado
@@ -45,11 +93,32 @@ function round2(valor: number): number {
 // do kit de produto único (diferente de CampoEditavelKit mais abaixo,
 // que é do kit MULTI-produto, chave por id de kit em vez de
 // codigoProduto).
-type CampoEditavel = 'de' | 'por' | 'desconto' | 'validadeInicio' | 'validadeFim' | 'kitQuantidade' | 'kitValor';
+type CampoEditavel = 'de' | 'por' | 'desconto' | 'validadeInicio' | 'validadeFim' | 'kitQuantidade' | 'kitValor' | 'nomeCartaz';
 
 // Mesmo espírito de CampoEditavel, mas pros campos de kit multi-produto
 // (chave é o id do kit, não codigoProduto).
-type CampoEditavelKit = 'valor' | 'validadeInicio' | 'validadeFim';
+type CampoEditavelKit = 'valor' | 'validadeInicio' | 'validadeFim' | 'nome';
+
+// Data digitada em DD/MM/AA: inválida ou fim antes do início não é
+// aplicada — avisa em vez de voltar o valor anterior em silêncio.
+function validarNovaValidade(
+  texto: string,
+  campo: 'dataInicio' | 'dataFim',
+  atual: { dataInicio: string; dataFim: string }
+): string | null {
+  const iso = parseDateBR(texto);
+  if (!iso) {
+    alertar('Data inválida', `"${texto}" não é uma data. Use o formato DD/MM/AA.`);
+    return null;
+  }
+  const inicio = campo === 'dataInicio' ? iso : atual.dataInicio;
+  const fim = campo === 'dataFim' ? iso : atual.dataFim;
+  if (fim < inicio) {
+    alertar('Datas invertidas', 'A validade de fim precisa ser igual ou depois da de início.');
+    return null;
+  }
+  return iso;
+}
 
 export function CartazetesScreen() {
   const { profile } = useAuth();
@@ -69,6 +138,9 @@ export function CartazetesScreen() {
   const [kitBuffers, setKitBuffers] = useState<Record<string, Partial<Record<CampoEditavelKit, string>>>>({});
   const [processando, setProcessando] = useState<'pdf' | 'txt' | 'campanha' | null>(null);
   const [cartazesPorPagina, setCartazesPorPagina] = useState<CartazesPorPagina>(3);
+  // Estado salvo (ao abrir ou ao salvar), pra avisar ao voltar com
+  // alteração pendente — antes as edições sumiam sem pergunta.
+  const [edicaoSalva, setEdicaoSalva] = useState('');
 
   const carregar = useCallback(async () => {
     if (!profile) return;
@@ -97,18 +169,18 @@ export function CartazetesScreen() {
       const resolvida = (await repository.getCampanha(profile, campanha.id)) ?? campanha;
       setCampanhaSelecionada(resolvida);
       setItensControle(resolvida.produtos.filter((p) => p.braco === 'controle'));
-      setItens(
-        resolvida.produtos
-          .filter((p) => p.braco !== 'controle')
-          .map((p) => ({
-            ...p,
-            // campanhas salvas antes da validade por item existir não têm
-            // dataInicio/dataFim no produto — cai pra validade da campanha.
-            dataInicio: p.dataInicio || resolvida.dataInicio,
-            dataFim: p.dataFim || resolvida.dataFim,
-          }))
-      );
+      const itensCarregados = resolvida.produtos
+        .filter((p) => p.braco !== 'controle')
+        .map((p) => ({
+          ...p,
+          // campanhas salvas antes da validade por item existir não têm
+          // dataInicio/dataFim no produto — cai pra validade da campanha.
+          dataInicio: p.dataInicio || resolvida.dataInicio,
+          dataFim: p.dataFim || resolvida.dataFim,
+        }));
+      setItens(itensCarregados);
       setKits(resolvida.kits);
+      setEdicaoSalva(serializarEdicao(itensCarregados, resolvida.kits));
       setExpandido(null);
       setExpandidoKit(null);
       setBuffers({});
@@ -126,9 +198,16 @@ export function CartazetesScreen() {
     setExpandidoKit((atual) => (atual === kitId ? null : kitId));
   };
 
+  // Campo de quantidade aceita ficar vazio enquanto digita (0); volta
+  // pra 1 só ao sair do campo. Antes apagar o número virava 1 na hora e
+  // digitar "3" dava "13".
   const ajustarQuantidadeKit = (kitId: string, texto: string) => {
-    const quantidade = Math.max(1, Number(texto.replace(/\D/g, '')) || 1);
+    const quantidade = Number(texto.replace(/\D/g, '')) || 0;
     setKits((atual) => atual.map((k) => (k.id === kitId ? { ...k, quantidadeCartazes: quantidade } : k)));
+  };
+
+  const confirmarQuantidadeKit = (kitId: string) => {
+    setKits((atual) => atual.map((k) => (k.id === kitId && k.quantidadeCartazes < 1 ? { ...k, quantidadeCartazes: 1 } : k)));
   };
 
   // Trocar o tipo de precificação zera o outro campo — evita ficar um
@@ -164,6 +243,8 @@ export function CartazetesScreen() {
         return formatDateCurtoBR(kit.dataInicio);
       case 'validadeFim':
         return formatDateCurtoBR(kit.dataFim);
+      case 'nome':
+        return kit.nome ?? '';
       default:
         return '';
     }
@@ -173,9 +254,11 @@ export function CartazetesScreen() {
     setKitBuffers((atual) => ({ ...atual, [kitId]: { ...atual[kitId], [campo]: texto } }));
   };
 
+  // `=== undefined`, não falsy: campo apagado ('') também precisa sair
+  // do buffer, senão a tela ficava mostrando vazio pra sempre.
   const limparBufferKit = (kitId: string, campo: CampoEditavelKit) => {
     setKitBuffers((atual) => {
-      if (!atual[kitId]?.[campo]) return atual;
+      if (atual[kitId]?.[campo] === undefined) return atual;
       const { [campo]: _removido, ...resto } = atual[kitId]!;
       return { ...atual, [kitId]: resto };
     });
@@ -187,7 +270,8 @@ export function CartazetesScreen() {
   // constraint cru, direto pro alerta genérico de "Erro ao salvar".
   const confirmarValorKit = (kitId: string) => {
     const texto = kitBuffers[kitId]?.valor;
-    if (texto !== undefined) {
+    // Campo apagado = mantém o valor anterior (antes virava 0/0,01).
+    if (texto !== undefined && texto.trim() !== '') {
       const digitado = parseDecimalBR(texto);
       setKits((atual) =>
         atual.map((k) =>
@@ -205,8 +289,9 @@ export function CartazetesScreen() {
   const confirmarValidadeKit = (kitId: string, campo: 'dataInicio' | 'dataFim') => {
     const campoBuffer: CampoEditavelKit = campo === 'dataInicio' ? 'validadeInicio' : 'validadeFim';
     const texto = kitBuffers[kitId]?.[campoBuffer];
-    if (texto !== undefined) {
-      const iso = parseDateBR(texto);
+    const kit = kits.find((k) => k.id === kitId);
+    if (texto !== undefined && kit) {
+      const iso = validarNovaValidade(texto, campo, kit);
       if (iso) {
         setKits((atual) => atual.map((k) => (k.id === kitId ? { ...k, [campo]: iso } : k)));
       }
@@ -214,9 +299,23 @@ export function CartazetesScreen() {
     limparBufferKit(kitId, campoBuffer);
   };
 
+  const confirmarNomeKit = (kitId: string) => {
+    const texto = kitBuffers[kitId]?.nome;
+    if (texto !== undefined) {
+      setKits((atual) => atual.map((k) => (k.id === kitId ? { ...k, nome: texto.trim() || null } : k)));
+    }
+    limparBufferKit(kitId, 'nome');
+  };
+
   const ajustarQuantidade = (codigoProduto: number, texto: string) => {
-    const quantidade = Math.max(1, Number(texto.replace(/\D/g, '')) || 1);
+    const quantidade = Number(texto.replace(/\D/g, '')) || 0;
     setItens((atual) => atual.map((i) => (i.codigoProduto === codigoProduto ? { ...i, quantidadeCartazes: quantidade } : i)));
+  };
+
+  const confirmarQuantidade = (codigoProduto: number) => {
+    setItens((atual) =>
+      atual.map((i) => (i.codigoProduto === codigoProduto && i.quantidadeCartazes < 1 ? { ...i, quantidadeCartazes: 1 } : i))
+    );
   };
 
   // Alternar pra "kit" começa sem preset marcado (obriga escolher um
@@ -229,8 +328,8 @@ export function CartazetesScreen() {
     );
   };
 
-  const escolherKit = (codigoProduto: number, kit: CampanhaProduto['kit']) => {
-    setItens((atual) => atual.map((i) => (i.codigoProduto === codigoProduto ? { ...i, kit } : i)));
+  const escolherKit = (codigoProduto: number, kit: KitPromocao) => {
+    setItens((atual) => atual.map((i) => (i.codigoProduto === codigoProduto ? comKit(i, kit) : i)));
   };
 
   const KIT_PADRAO: KitPromocao = { quantidadeMinima: 2, tipoPrecificacao: 'percentual', percentualDescontoItem: 0, precoFixo: null };
@@ -242,10 +341,10 @@ export function CartazetesScreen() {
   // direto editar um campo sem tocar num atalho antes).
   const confirmarKitQuantidade = (codigoProduto: number) => {
     const texto = buffers[String(codigoProduto)]?.kitQuantidade;
-    if (texto !== undefined) {
+    if (texto !== undefined && texto.trim() !== '') {
       const quantidade = Math.max(2, Math.round(parseDecimalBR(texto)) || 2);
       setItens((atual) =>
-        atual.map((i) => (i.codigoProduto === codigoProduto ? { ...i, kit: { ...(i.kit ?? KIT_PADRAO), quantidadeMinima: quantidade } } : i))
+        atual.map((i) => (i.codigoProduto === codigoProduto ? comKit(i, { ...(i.kit ?? KIT_PADRAO), quantidadeMinima: quantidade }) : i))
       );
     }
     limparBuffer(codigoProduto, 'kitQuantidade');
@@ -253,16 +352,16 @@ export function CartazetesScreen() {
 
   const confirmarKitValor = (codigoProduto: number) => {
     const texto = buffers[String(codigoProduto)]?.kitValor;
-    if (texto !== undefined) {
+    if (texto !== undefined && texto.trim() !== '') {
       const digitado = parseDecimalBR(texto);
       setItens((atual) =>
         atual.map((i) => {
           if (i.codigoProduto !== codigoProduto) return i;
           const kitAtual = i.kit ?? KIT_PADRAO;
           if (kitAtual.tipoPrecificacao === 'preco_fixo') {
-            return { ...i, kit: { ...kitAtual, precoFixo: Math.max(0.01, round2(digitado)) } };
+            return comKit(i, { ...kitAtual, precoFixo: Math.max(0.01, round2(digitado)) });
           }
-          return { ...i, kit: { ...kitAtual, percentualDescontoItem: Math.min(100, Math.max(0, round2(digitado))) } };
+          return comKit(i, { ...kitAtual, percentualDescontoItem: Math.min(100, Math.max(0, round2(digitado))) });
         })
       );
     }
@@ -280,12 +379,16 @@ export function CartazetesScreen() {
         if (tipo === kitAtual.tipoPrecificacao) return i;
         const totalRegular = i.precoRegular * kitAtual.quantidadeMinima;
         if (tipo === 'preco_fixo') {
-          const percentual = kitAtual.percentualDescontoItem ?? 0;
-          return { ...i, kit: { ...kitAtual, tipoPrecificacao: tipo, precoFixo: round2(totalRegular * (1 - percentual / 100)), percentualDescontoItem: null } };
+          // Converte mantendo o mesmo total pago: no percentual o
+          // desconto é só na última unidade.
+          const totalPago = margemResultanteKitProdutoUnico(kitAtual, i.precoRegular, i.custoMedio).totalPago;
+          return comKit(i, { ...kitAtual, tipoPrecificacao: tipo, precoFixo: Math.max(0.01, totalPago), percentualDescontoItem: null });
         }
+        // Volta: desconto na última unidade que dá o mesmo total.
         const precoFixo = kitAtual.precoFixo ?? totalRegular;
-        const percentual = totalRegular > 0 ? Math.max(0, round2(((totalRegular - precoFixo) / totalRegular) * 100)) : 0;
-        return { ...i, kit: { ...kitAtual, tipoPrecificacao: tipo, percentualDescontoItem: percentual, precoFixo: null } };
+        const descontoUltima = totalRegular - precoFixo;
+        const percentual = i.precoRegular > 0 ? Math.min(100, Math.max(0, round2((descontoUltima / i.precoRegular) * 100))) : 0;
+        return comKit(i, { ...kitAtual, tipoPrecificacao: tipo, percentualDescontoItem: percentual, precoFixo: null });
       })
     );
     limparBuffer(codigoProduto, 'kitValor');
@@ -314,6 +417,8 @@ export function CartazetesScreen() {
         return item.kit?.tipoPrecificacao === 'preco_fixo'
           ? formatDecimalBR(item.kit?.precoFixo ?? 0)
           : formatDecimalBR(item.kit?.percentualDescontoItem ?? 0);
+      case 'nomeCartaz':
+        return item.nomeCartaz ?? '';
       default:
         return '';
     }
@@ -327,7 +432,7 @@ export function CartazetesScreen() {
   const limparBuffer = (codigoProduto: number, campo: CampoEditavel) => {
     const chave = String(codigoProduto);
     setBuffers((atual) => {
-      if (!atual[chave]?.[campo]) return atual;
+      if (atual[chave]?.[campo] === undefined) return atual;
       const { [campo]: _removido, ...resto } = atual[chave]!;
       return { ...atual, [chave]: resto };
     });
@@ -337,7 +442,8 @@ export function CartazetesScreen() {
   // três recalcula os outros a partir do preço regular como âncora.
   const confirmarDe = (codigoProduto: number) => {
     const texto = buffers[String(codigoProduto)]?.de;
-    if (texto !== undefined) {
+    // Campo apagado = mantém o valor anterior (antes virava preço 0).
+    if (texto !== undefined && texto.trim() !== '') {
       const precoRegular = parseDecimalBR(texto);
       setItens((atual) =>
         atual.map((i) => {
@@ -352,7 +458,7 @@ export function CartazetesScreen() {
 
   const confirmarPor = (codigoProduto: number) => {
     const texto = buffers[String(codigoProduto)]?.por;
-    if (texto !== undefined) {
+    if (texto !== undefined && texto.trim() !== '') {
       const precoPromocional = parseDecimalBR(texto);
       setItens((atual) =>
         atual.map((i) => {
@@ -367,7 +473,7 @@ export function CartazetesScreen() {
 
   const confirmarDesconto = (codigoProduto: number) => {
     const texto = buffers[String(codigoProduto)]?.desconto;
-    if (texto !== undefined) {
+    if (texto !== undefined && texto.trim() !== '') {
       const percentualDesconto = parseDecimalBR(texto);
       setItens((atual) =>
         atual.map((i) => {
@@ -383,13 +489,22 @@ export function CartazetesScreen() {
   const confirmarValidade = (codigoProduto: number, campo: 'dataInicio' | 'dataFim') => {
     const campoBuffer: CampoEditavel = campo === 'dataInicio' ? 'validadeInicio' : 'validadeFim';
     const texto = buffers[String(codigoProduto)]?.[campoBuffer];
-    if (texto !== undefined) {
-      const iso = parseDateBR(texto);
+    const item = itens.find((i) => i.codigoProduto === codigoProduto);
+    if (texto !== undefined && item) {
+      const iso = validarNovaValidade(texto, campo, item);
       if (iso) {
         setItens((atual) => atual.map((i) => (i.codigoProduto === codigoProduto ? { ...i, [campo]: iso } : i)));
       }
     }
     limparBuffer(codigoProduto, campoBuffer);
+  };
+
+  const confirmarNomeCartaz = (codigoProduto: number) => {
+    const texto = buffers[String(codigoProduto)]?.nomeCartaz;
+    if (texto !== undefined) {
+      setItens((atual) => atual.map((i) => (i.codigoProduto === codigoProduto ? { ...i, nomeCartaz: texto.trim() || null } : i)));
+    }
+    limparBuffer(codigoProduto, 'nomeCartaz');
   };
 
   const grupos = useMemo(() => agruparParaCartazetes(itens), [itens]);
@@ -413,6 +528,7 @@ export function CartazetesScreen() {
       });
       setCampanhaSelecionada(salva);
       setCampanhas((atual) => atual.map((c) => (c.id === salva.id ? salva : c)));
+      setEdicaoSalva(serializarEdicao(itens, kits));
       alertar('Salvo', 'Alterações persistidas na campanha.');
     } catch (erro) {
       alertar('Erro ao salvar campanha', erro instanceof Error ? erro.message : 'Tente novamente.');
@@ -421,8 +537,60 @@ export function CartazetesScreen() {
     }
   };
 
+  const alterado = campanhaSelecionada !== null && serializarEdicao(itens, kits) !== edicaoSalva;
+
+  const voltar = () => {
+    if (!alterado) {
+      setCampanhaSelecionada(null);
+      return;
+    }
+    confirmar(
+      'Sair sem salvar?',
+      'Você alterou preço, validade ou nome no cartaz e não salvou na campanha. Se sair agora, essas alterações se perdem.',
+      () => setCampanhaSelecionada(null),
+      { textoConfirmar: 'Sair sem salvar', destrutivo: true }
+    );
+  };
+
+  // O que impede um cartaz de sair certo. Antes, produto marcado como
+  // "Kit" sem kit escolhido saía como desconto comum com o preço antigo,
+  // sem aviso — o aviso vermelho só aparecia com o painel aberto.
+  // `incluirKits` = false no .txt, que não leva kit nenhum.
+  const problemasDaCampanha = (incluirKits: boolean): string[] => {
+    const problemas: string[] = [];
+    for (const item of itens) {
+      const nome = item.nomeCartaz || item.nomeProduto;
+      if (item.tipoPromocao === 'kit') {
+        if (!incluirKits) continue;
+        if (!item.kit) problemas.push(`${nome}: marcado como Kit, mas sem kit escolhido.`);
+      } else if (!(item.precoPromocional > 0)) {
+        problemas.push(`${nome}: sem preço "Por".`);
+      }
+      if (item.dataFim < item.dataInicio) problemas.push(`${nome}: validade de fim antes do início.`);
+    }
+    if (incluirKits) {
+      for (const kit of kits) {
+        const nome = nomeCartazKitMultiProduto(kit);
+        if (kit.tipoPrecificacao === 'preco_fixo' && !(kit.precoFixo && kit.precoFixo > 0)) {
+          problemas.push(`${nome}: kit sem preço.`);
+        }
+        if (kit.dataFim < kit.dataInicio) problemas.push(`${nome}: validade de fim antes do início.`);
+      }
+    }
+    return problemas;
+  };
+
+  const avisarProblemas = (problemas: string[], acao: string): boolean => {
+    if (problemas.length === 0) return false;
+    const lista = problemas.slice(0, 8).join('\n');
+    const resto = problemas.length > 8 ? `\n…e mais ${problemas.length - 8}.` : '';
+    alertar(`Corrija antes de ${acao}`, `${lista}${resto}`);
+    return true;
+  };
+
   const imprimir = async () => {
     if (!campanhaSelecionada || (grupos.length === 0 && kits.length === 0)) return;
+    if (avisarProblemas(problemasDaCampanha(true), 'imprimir')) return;
     setProcessando('pdf');
     try {
       const html = gerarHtmlCartazes(grupos, kits, cartazesPorPagina);
@@ -440,6 +608,7 @@ export function CartazetesScreen() {
 
   const exportarTxt = async () => {
     if (!campanhaSelecionada || itens.length === 0) return;
+    if (avisarProblemas(problemasDaCampanha(false), 'exportar')) return;
     setProcessando('txt');
     try {
       // itens (não campanhaSelecionada.produtos): leva o que foi editado
@@ -498,29 +667,33 @@ export function CartazetesScreen() {
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
     <ScrollView style={styles.container}>
-      <Pressable style={styles.voltar} onPress={() => setCampanhaSelecionada(null)} hitSlop={8}>
+      <Pressable style={styles.voltar} onPress={voltar} hitSlop={8}>
         <Ionicons name="arrow-back" size={18} color={colors.navy} />
         <Text style={styles.voltarTexto}>Cartazetes</Text>
       </Pressable>
 
       <Text style={styles.title}>{campanhaSelecionada.nome}</Text>
       <Text style={styles.subtitle}>
-        Toque num produto pra ajustar de/por, desconto, validade e código antes de imprimir.
+        Toque num produto pra ajustar o nome no cartaz, de/por, desconto e validade antes de imprimir.
       </Text>
 
       <Text style={styles.sectionTitulo}>Produtos</Text>
       {itens.map((item) => {
         const aberto = expandido === item.codigoProduto;
+        const kitIncompleto = item.tipoPromocao === 'kit' && !item.kit;
+        const grupoDoItem = aberto ? grupos.find((g) => g.produtos.some((p) => p.codigoProduto === item.codigoProduto)) : undefined;
         return (
           <Card key={item.codigoProduto}>
             <Pressable style={styles.itemHeaderRow} onPress={() => alternarExpandido(item.codigoProduto)}>
               <View style={styles.itemHeaderTexto}>
-                <Text style={styles.itemNome} numberOfLines={2}>{item.nomeProduto}</Text>
+                <Text style={styles.itemNome} numberOfLines={2}>{item.nomeCartaz || item.nomeProduto}</Text>
                 <Text style={styles.itemSubinfo}>
+                  {item.nomeCartaz ? `${item.nomeProduto} · ` : ''}
                   {item.tipoPromocao === 'kit' && item.kit
                     ? `Código ${item.codigoProduto} · ${descricaoKit(item.kit)}`
                     : `Código ${item.codigoProduto} · ${formatBRL(item.precoPromocional)} (${item.percentualDesconto.toFixed(1)}% off)`}
                 </Text>
+                {kitIncompleto && <Text style={styles.avisoKit}>Kit sem configuração — não dá pra imprimir assim.</Text>}
               </View>
             </Pressable>
 
@@ -529,13 +702,27 @@ export function CartazetesScreen() {
               <TextInput
                 style={styles.inputQuantidade}
                 keyboardType="numeric"
-                value={String(item.quantidadeCartazes)}
+                value={item.quantidadeCartazes > 0 ? String(item.quantidadeCartazes) : ''}
                 onChangeText={(texto) => ajustarQuantidade(item.codigoProduto, texto)}
+                onBlur={() => confirmarQuantidade(item.codigoProduto)}
               />
             </View>
 
             {aberto && (
               <View style={styles.painelExpandido}>
+                <Text style={styles.campoLabel}>Nome no cartaz</Text>
+                <TextInput
+                  style={styles.input}
+                  value={valorExibido(item, 'nomeCartaz')}
+                  placeholder={item.nomeProduto}
+                  maxLength={80}
+                  onChangeText={(texto) => digitar(item.codigoProduto, 'nomeCartaz', texto)}
+                  onBlur={() => confirmarNomeCartaz(item.codigoProduto)}
+                />
+                <Text style={styles.grupoHint}>
+                  Em branco = usa o nome do Trier. Vale pra este produto em todas as campanhas, depois de salvar.
+                </Text>
+
                 <Text style={styles.campoLabel}>Código / código de barras</Text>
                 <Text style={styles.campoSomenteLeitura}>
                   {item.codigoProduto} · {item.codigoBarras}
@@ -697,6 +884,10 @@ export function CartazetesScreen() {
                     />
                   </View>
                 </View>
+
+                {grupoDoItem && !kitIncompleto && (
+                  <PreviaCartaz html={gerarHtmlPreviaCartaz({ grupo: grupoDoItem }, PREVIA_LARGURA_PX)} />
+                )}
               </View>
             )}
           </Card>
@@ -713,7 +904,7 @@ export function CartazetesScreen() {
                 <Pressable style={styles.itemHeaderRow} onPress={() => alternarExpandidoKit(kit.id)}>
                   <View style={styles.itemHeaderTexto}>
                     <Text style={styles.itemNome} numberOfLines={2}>
-                      {kit.produtos.map((p) => p.nomeProduto).join(' + ')}
+                      {nomeCartazKitMultiProduto(kit)}
                     </Text>
                     <Text style={styles.itemSubinfo}>{descricaoKitMultiProduto(kit)}</Text>
                   </View>
@@ -724,13 +915,25 @@ export function CartazetesScreen() {
                   <TextInput
                     style={styles.inputQuantidade}
                     keyboardType="numeric"
-                    value={String(kit.quantidadeCartazes)}
+                    value={kit.quantidadeCartazes > 0 ? String(kit.quantidadeCartazes) : ''}
                     onChangeText={(texto) => ajustarQuantidadeKit(kit.id, texto)}
+                    onBlur={() => confirmarQuantidadeKit(kit.id)}
                   />
                 </View>
 
                 {abertoKit && (
                   <View style={styles.painelExpandido}>
+                    <Text style={styles.campoLabel}>Nome no cartaz</Text>
+                    <TextInput
+                      style={styles.input}
+                      value={valorExibidoKit(kit, 'nome')}
+                      placeholder={kit.produtos.map((p) => p.nomeProduto).join(' + ')}
+                      maxLength={80}
+                      onChangeText={(texto) => digitarKit(kit.id, 'nome', texto)}
+                      onBlur={() => confirmarNomeKit(kit.id)}
+                    />
+                    <Text style={styles.grupoHint}>Em branco = junta os nomes dos produtos com "+".</Text>
+
                     <Text style={styles.campoLabel}>Produtos do kit</Text>
                     <Text style={styles.campoSomenteLeitura}>
                       {kit.produtos.map((p) => `${p.nomeProduto}${p.quantidade > 1 ? ` (${p.quantidade}x)` : ''}`).join(', ')}
@@ -795,6 +998,8 @@ export function CartazetesScreen() {
                         />
                       </View>
                     </View>
+
+                    <PreviaCartaz html={gerarHtmlPreviaCartaz({ kit }, PREVIA_LARGURA_PX)} />
                   </View>
                 )}
               </Card>
@@ -811,7 +1016,7 @@ export function CartazetesScreen() {
 
         {grupos.map((grupo) => (
           <View key={grupo.chave} style={styles.grupoLinha}>
-            <Text style={styles.grupoNome} numberOfLines={1}>{grupo.nomeBase}</Text>
+            <Text style={styles.grupoNome} numberOfLines={1}>{nomeExibidoGrupo(grupo)}</Text>
             <Text style={styles.grupoInfo}>
               {grupo.variantes.length > 0 ? `${grupo.variantes.length} variantes · ` : ''}{grupo.quantidadeCartazes} cartaz(es)
             </Text>
@@ -846,7 +1051,8 @@ export function CartazetesScreen() {
           )}
         </Pressable>
         <Text style={styles.aviso}>
-          Preço, desconto, quantidade e validade editados acima ficam salvos na campanha (não só nessa impressão).
+          {alterado ? '⚠️ Há alterações não salvas. ' : ''}Preço, desconto, quantidade, validade e nome no cartaz editados
+          acima ficam salvos na campanha (não só nessa impressão).
         </Text>
 
         <Pressable style={styles.botaoPrimario} onPress={imprimir} disabled={processando !== null}>
@@ -920,6 +1126,7 @@ const styles = StyleSheet.create({
   grupoHint: { fontSize: 11, color: colors.textMuted, marginBottom: 8, lineHeight: 15 },
   avisoKit: { fontSize: 11, color: colors.red, marginTop: 6, lineHeight: 15 },
   previaTexto: { fontSize: 12, color: colors.navy, fontWeight: '600', marginTop: 10 },
+  previaWrap: { marginTop: 14, alignItems: 'flex-start' },
   margemTexto: { fontSize: 11, color: colors.textMuted, marginTop: 4, lineHeight: 15 },
   grupoGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
