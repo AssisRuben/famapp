@@ -1944,6 +1944,7 @@ class MockRepository implements DataRepository {
       esperaMin: 6,
       atrasada: true,
       naoAtendimento: false,
+      numero: 'Principal',
     },
     {
       id: '2',
@@ -1964,6 +1965,7 @@ class MockRepository implements DataRepository {
       esperaMin: null,
       atrasada: false,
       naoAtendimento: false,
+      numero: 'Caixa',
     },
   ];
 
@@ -1996,7 +1998,11 @@ class MockRepository implements DataRepository {
   }
 
   async getStatusChat(): Promise<StatusChat> {
-    return { configurado: true, conexao: 'open' };
+    return {
+      configurado: true,
+      conexao: 'open',
+      numeros: [{ rotulo: 'Principal', conexao: 'open' }, { rotulo: 'Caixa', conexao: 'open' }],
+    };
   }
 
   async getConversasChat(ids?: string[]): Promise<ConversaChat[]> {

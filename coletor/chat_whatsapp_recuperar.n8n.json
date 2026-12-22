@@ -38,7 +38,7 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "select c.instancia, s.n8n_segredo from chat_config c, chat_segredos s where c.id = 1 and s.id = 1;",
+        "query": "-- Numero principal. Para recuperar o outro: troque \"i.principal\" por \"i.nome = 'Farmacia Caixa'\".\nselect i.nome as instancia, s.n8n_segredo from chat_instancias i, chat_segredos s where i.principal and s.id = 1;",
         "options": {}
       },
       "credentials": {

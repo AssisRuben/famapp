@@ -38,7 +38,7 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "select c.instancia, s.n8n_segredo from chat_config c, chat_segredos s where c.id = 1 and s.id = 1;",
+        "query": "-- Troque o nome para ligar o webhook de outra instancia (tem que estar em chat_instancias).\nselect i.nome as instancia, s.n8n_segredo from chat_instancias i, chat_segredos s where i.nome = 'Farmacia Caixa' and s.id = 1;",
         "options": {}
       },
       "credentials": {
@@ -60,7 +60,7 @@
       "parameters": {
         "language": "javaScript",
         "mode": "runOnceForAllItems",
-        "jsCode": "const c = $input.first().json;\nif (!c.instancia) throw new Error('Nada foi alterado: falta a instância em chat_config.');\nif (!c.n8n_segredo || c.n8n_segredo === 'COLE_O_SEGREDO') throw new Error('Nada foi alterado: preencha n8n_segredo em chat_segredos no Supabase.');\nreturn [{ json: { ok: true } }];"
+        "jsCode": "const c = $input.first().json;\nif (!c.instancia) throw new Error('Nada foi alterado: a instância não está em chat_instancias.');\nif (!c.n8n_segredo || c.n8n_segredo === 'COLE_O_SEGREDO') throw new Error('Nada foi alterado: preencha n8n_segredo em chat_segredos no Supabase.');\nreturn [{ json: { ok: true } }];"
       }
     },
     {

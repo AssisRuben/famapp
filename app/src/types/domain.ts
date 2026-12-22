@@ -1182,6 +1182,9 @@ export interface ConversaChat {
   atrasada: boolean;
   // contato pessoal/fornecedor: sem alerta e fora das métricas
   naoAtendimento: boolean;
+  // número da loja em que o cliente escreveu ("Principal", "Caixa"); null
+  // com um número só (supabase/migracao_chat_dois_numeros.sql)
+  numero: string | null;
 }
 
 // "Estou em atendimento" de quem está usando o app. desligadoEm: hoje o
@@ -1391,8 +1394,10 @@ export interface RespostaRapida {
 export interface StatusChat {
   // false = chat_config.instancia ainda não preenchida
   configurado: boolean;
-  // estado da instância na Evolution: 'open' = conectada
+  // estado da instância principal na Evolution: 'open' = conectada
   conexao: string;
+  // cada número ligado ao chat; vazio antes da migracao_chat_dois_numeros.sql
+  numeros: { rotulo: string; conexao: string }[];
 }
 
 // ============================================================

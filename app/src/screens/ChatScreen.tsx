@@ -106,6 +106,22 @@ function nomeConversa(c: ConversaChat): string {
   return c.nomeWhatsapp || formatarTelefone(c.telefone);
 }
 
+// Um aviso por número fora do ar. Com um número só, o texto não cita rótulo.
+// 'erro' = o n8n não conseguiu consultar a Evolution (chave, rede): não dá
+// pra afirmar que o WhatsApp caiu.
+function avisosConexao(s: StatusChat): string[] {
+  const lista = s.numeros.length ? s.numeros : [{ rotulo: '', conexao: s.conexao }];
+  const varios = lista.length > 1;
+  return lista
+    .filter((n) => n.conexao !== 'open' && n.conexao !== 'desconhecida')
+    .map((n) => {
+      const qual = varios ? `WhatsApp ${n.rotulo}` : 'WhatsApp da loja';
+      return n.conexao === 'erro'
+        ? `Não foi possível verificar a conexão do ${qual}. O envio pode falhar; avise o gestor.`
+        : `${qual} desconectado. Mensagens novas não chegam até reconectar.`;
+    });
+}
+
 const hora = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
 function rotuloDia(iso: string): string {
@@ -449,15 +465,12 @@ export function ChatScreen() {
       {status && !status.configurado && (
         <Text style={styles.avisoConexao}>O chat ainda não foi configurado: falta informar a instância da loja.</Text>
       )}
-      {status?.configurado && status.conexao !== 'open' && status.conexao !== 'desconhecida' && (
-        <Text style={styles.avisoConexao}>
-          {/* 'erro' = o n8n não conseguiu consultar a Evolution (chave, rede):
-              não dá pra afirmar que o WhatsApp caiu */}
-          {status.conexao === 'erro'
-            ? 'Não foi possível verificar a conexão do WhatsApp. O envio pode falhar; avise o gestor.'
-            : 'WhatsApp da loja desconectado. Mensagens novas não chegam até reconectar.'}
-        </Text>
-      )}
+      {status?.configurado &&
+        avisosConexao(status).map((aviso) => (
+          <Text key={aviso} style={styles.avisoConexao}>
+            {aviso}
+          </Text>
+        ))}
       {erroLista && <Text style={styles.avisoConexao}>Não foi possível carregar: {erroLista}</Text>}
 
       <TextInput
@@ -507,6 +520,11 @@ export function ChatScreen() {
                   <Text style={styles.itemNome} numberOfLines={1}>
                     {nomeConversa(c)}
                   </Text>
+                  {c.numero && (
+                    <Text style={styles.itemNumero} numberOfLines={1}>
+                      {c.numero}
+                    </Text>
+                  )}
                   {c.ultimaMsgEm && (
                     <Text style={styles.itemHora}>
                       {rotuloDia(c.ultimaMsgEm) === 'Hoje' ? hora(c.ultimaMsgEm) : rotuloDia(c.ultimaMsgEm)}
@@ -1158,6 +1176,7 @@ function Conversa({
           </Text>
           <Text style={styles.cabecalhoDetalhe} numberOfLines={1}>
             {formatarTelefone(conversa.telefone)}
+            {conversa.numero ? ` · WhatsApp ${conversa.numero}` : ''}
             {conversa.codigoCliente == null
               ? ' · toque para vincular ao cadastro'
               : comFicha
@@ -2010,6 +2029,17 @@ const styles = StyleSheet.create({
   itemInfo: { flex: 1, minWidth: 0 },
   itemNome: { flex: 1, fontSize: 15, fontWeight: '700', color: colors.textPrimary },
   itemHora: { fontSize: 11, color: colors.textSecondary },
+  itemNumero: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.navy,
+    borderWidth: 1,
+    borderColor: colors.navy,
+    borderRadius: 4,
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    overflow: 'hidden',
+  },
   itemTexto: { flex: 1, fontSize: 13, color: colors.textSecondary, marginTop: 2 },
   itemTextoNaoLido: { color: colors.textPrimary, fontWeight: '600' },
   itemEspera: { fontSize: 12, fontWeight: '600', color: '#92400E', marginTop: 3 },

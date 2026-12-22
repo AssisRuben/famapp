@@ -2508,9 +2508,17 @@ class SupabaseRepository implements DataRepository {
   // ---------- Chat WhatsApp ----------
 
   async getStatusChat(): Promise<StatusChat> {
-    const { data, error } = await supabase.from('chat_config').select('instancia, conexao').eq('id', 1).single();
-    if (error) throw new Error(error.message);
-    return { configurado: !!data.instancia, conexao: data.conexao };
+    const [cfg, nums] = await Promise.all([
+      supabase.from('chat_config').select('instancia, conexao').eq('id', 1).single(),
+      // sem a migracao_chat_dois_numeros.sql a tabela não existe: segue só com o principal
+      supabase.from('chat_instancias').select('rotulo, conexao').eq('ativa', true).order('principal', { ascending: false }),
+    ]);
+    if (cfg.error) throw new Error(cfg.error.message);
+    return {
+      configurado: !!cfg.data.instancia,
+      conexao: cfg.data.conexao,
+      numeros: nums.error ? [] : (nums.data ?? []).map((n) => ({ rotulo: n.rotulo, conexao: n.conexao })),
+    };
   }
 
   async getConversasChat(ids?: string[]): Promise<ConversaChat[]> {
@@ -2710,6 +2718,7 @@ class SupabaseRepository implements DataRepository {
       esperaMin: r.espera_min ?? null,
       atrasada: r.atrasada ?? false,
       naoAtendimento: r.nao_atendimento ?? false,
+      numero: r.numero ?? null,
     };
   }
 
