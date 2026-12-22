@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -39,6 +38,7 @@ import {
   SugestaoParAfinidade,
   TipoPrecificacaoKit,
 } from '../types/domain';
+import EvitarTeclado from '../components/EvitarTeclado';
 
 type ModoKit = 'diferentes' | 'mesmo_item';
 
@@ -679,7 +679,7 @@ export function SugestaoKitsScreen() {
   };
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <EvitarTeclado style={styles.flex}>
     <ScrollView style={styles.container} contentContainerStyle={styles.conteudo} keyboardShouldPersistTaps="handled">
       <Text style={styles.title}>🧺 Kits sugeridos</Text>
       <Text style={styles.subtitle}>
@@ -886,7 +886,7 @@ export function SugestaoKitsScreen() {
         }}
       />
     </ScrollView>
-    </KeyboardAvoidingView>
+    </EvitarTeclado>
   );
 }
 

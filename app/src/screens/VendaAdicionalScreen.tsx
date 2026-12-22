@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -28,6 +27,7 @@ import {
   TipoPremiacaoVendaAdicional,
   VendaVendaAdicional,
 } from '../types/domain';
+import EvitarTeclado from '../components/EvitarTeclado';
 
 type Modo = 'lista' | 'nova';
 
@@ -322,7 +322,7 @@ export function VendaAdicionalScreen() {
 
   if (modo === 'nova') {
     return (
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <EvitarTeclado style={styles.flex}>
       <ScrollView style={styles.container} contentContainerStyle={styles.espacoInferiorExtra} keyboardShouldPersistTaps="handled">
         <Pressable style={styles.voltar} onPress={() => setModo('lista')} hitSlop={8}>
           <Ionicons name="arrow-back" size={18} color={colors.navy} />
@@ -506,7 +506,7 @@ export function VendaAdicionalScreen() {
           onConfirmar={setHorarioLembrete}
         />
       </ScrollView>
-      </KeyboardAvoidingView>
+      </EvitarTeclado>
     );
   }
 

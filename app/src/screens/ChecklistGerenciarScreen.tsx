@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -19,6 +18,7 @@ import { Card } from '../components/Card';
 import { colors } from '../theme/colors';
 import { alertar, confirmar } from '../lib/alert';
 import { AtividadeChecklist, VendedorAtivo } from '../types/domain';
+import EvitarTeclado from '../components/EvitarTeclado';
 
 // domingo=1 ... sábado=7 — mesma numeração usada em diasSemana (ver
 // schema.sql) e no expo-notifications.
@@ -220,7 +220,7 @@ export function ChecklistGerenciarScreen() {
   };
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <EvitarTeclado style={styles.flex}>
     <ScrollView style={styles.container} contentContainerStyle={styles.espacoInferiorExtra} keyboardShouldPersistTaps="handled">
       <Card>
         <Text style={styles.cardTitulo}>Nova atividade</Text>
@@ -363,7 +363,7 @@ export function ChecklistGerenciarScreen() {
       </Modal>
 
       <Modal visible={edicao !== null} transparent animationType="fade" onRequestClose={() => setEdicao(null)}>
-        <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <EvitarTeclado style={styles.flex}>
         <Pressable style={styles.modalFundo} onPress={() => setEdicao(null)}>
           <Pressable style={styles.modalConteudo} onPress={() => {}}>
             {edicao && (
@@ -447,10 +447,10 @@ export function ChecklistGerenciarScreen() {
             )}
           </Pressable>
         </Pressable>
-        </KeyboardAvoidingView>
+        </EvitarTeclado>
       </Modal>
     </ScrollView>
-    </KeyboardAvoidingView>
+    </EvitarTeclado>
   );
 }
 

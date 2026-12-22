@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -18,6 +17,7 @@ import { colors } from '../theme/colors';
 import { formatBRL } from '../lib/format';
 import { alertar, confirmar } from '../lib/alert';
 import { ClienteBusca, ClienteCarteira, DonoCarteira, VendedorAtivo } from '../types/domain';
+import EvitarTeclado from '../components/EvitarTeclado';
 
 function mensagemErro(erro: unknown): string {
   if (erro instanceof Error && erro.message) return erro.message;
@@ -137,7 +137,7 @@ export function CarteiraClientesScreen() {
   };
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <EvitarTeclado style={styles.flex}>
     <ScrollView style={styles.container} contentContainerStyle={styles.espacoInferiorExtra} keyboardShouldPersistTaps="handled">
       <Text style={styles.title}>👥 Carteira de clientes</Text>
       <Text style={styles.subtitle}>Clientes que você escolhe acompanhar de perto, independente de histórico de compra.</Text>
@@ -234,7 +234,7 @@ export function CarteiraClientesScreen() {
         ))
       )}
     </ScrollView>
-    </KeyboardAvoidingView>
+    </EvitarTeclado>
   );
 }
 

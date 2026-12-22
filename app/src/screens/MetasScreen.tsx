@@ -1,7 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -21,6 +20,7 @@ import { aplicarMascaraMoeda, moedaParaTexto } from '../lib/moeda';
 import { badgeFaixaComissao, mesAnoLabel, PESOS_SEMANA } from '../lib/metas';
 import { alertar } from '../lib/alert';
 import { ComissaoMensal, MetaVendedor, VendedorAtivo } from '../types/domain';
+import EvitarTeclado from '../components/EvitarTeclado';
 
 function hojeAnoMes(): { ano: number; mes: number } {
   const hoje = new Date();
@@ -167,7 +167,7 @@ export function MetasScreen() {
   };
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <EvitarTeclado style={styles.flex}>
     <ScrollView style={styles.container} contentContainerStyle={styles.conteudo} keyboardShouldPersistTaps="handled">
       <Text style={styles.title}>🎯 Gestão da equipe</Text>
 
@@ -264,7 +264,7 @@ export function MetasScreen() {
         </Pressable>
       </Card>
     </ScrollView>
-    </KeyboardAvoidingView>
+    </EvitarTeclado>
   );
 }
 

@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -19,6 +18,7 @@ import { formatDateBR, todayISO } from '../lib/format';
 import { alertar, confirmar } from '../lib/alert';
 import { IrmaoEmEstoque, ProdutoBusca, ProdutoEmFalta } from '../types/domain';
 import { descreverIrmao } from '../lib/equivalentes';
+import EvitarTeclado from '../components/EvitarTeclado';
 
 export function ProdutoEmFaltaScreen() {
   const { profile } = useAuth();
@@ -158,7 +158,7 @@ export function ProdutoEmFaltaScreen() {
   const itensDoMes = itens.filter((i) => i.data.slice(0, 7) === mesAtual);
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <EvitarTeclado style={styles.flex}>
     <ScrollView ref={scrollRef} style={styles.container} contentContainerStyle={styles.espacoInferiorExtra} keyboardShouldPersistTaps="handled">
       <Text style={styles.subtitle}>Reporte rápido de produto que faltou no balcão — lista compartilhada, qualquer um edita ou apaga. Quando um vendedor diz "não temos" no chat do WhatsApp, a IA registra o produto aqui sozinha.</Text>
 
@@ -256,7 +256,7 @@ export function ProdutoEmFaltaScreen() {
         ))
       )}
     </ScrollView>
-    </KeyboardAvoidingView>
+    </EvitarTeclado>
   );
 }
 

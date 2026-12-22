@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -36,6 +35,7 @@ import {
   VendaComplementarMarcada,
   VendedorAtivo,
 } from '../types/domain';
+import EvitarTeclado from '../components/EvitarTeclado';
 
 // Venda a partir dessa data segue as travas (mesma data de
 // fn_complementares_travas_desde() no banco).
@@ -1269,7 +1269,7 @@ export function VendasComplementaresScreen() {
   const ehGestor = profile?.role === 'gestor';
 
   return (
-    <KeyboardAvoidingView style={styles.telaFlex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <EvitarTeclado style={styles.telaFlex}>
       <View style={styles.container}>
         <Text style={styles.title}>🧩 Vendas Complementares</Text>
         <Text style={styles.subtitle}>
@@ -1284,7 +1284,7 @@ export function VendasComplementaresScreen() {
           <TelaVendedor codigoVendedor={profile.codigoVendedor} />
         ) : null}
       </View>
-    </KeyboardAvoidingView>
+    </EvitarTeclado>
   );
 }
 

@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -41,6 +40,7 @@ import {
   TipoPrecificacaoKit,
   TipoPromocaoProduto,
 } from '../types/domain';
+import EvitarTeclado from '../components/EvitarTeclado';
 
 function round2(valor: number): number {
   return Math.round(valor * 100) / 100;
@@ -665,7 +665,7 @@ export function CartazetesScreen() {
   }
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <EvitarTeclado style={styles.flex}>
     <ScrollView style={styles.container} contentContainerStyle={styles.espacoInferiorExtra} keyboardShouldPersistTaps="handled">
       <Pressable style={styles.voltar} onPress={voltar} hitSlop={8}>
         <Ionicons name="arrow-back" size={18} color={colors.navy} />
@@ -1081,7 +1081,7 @@ export function CartazetesScreen() {
         </Text>
       </Card>
     </ScrollView>
-    </KeyboardAvoidingView>
+    </EvitarTeclado>
   );
 }
 

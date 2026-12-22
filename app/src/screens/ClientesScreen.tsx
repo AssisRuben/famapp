@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   FlatList,
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -26,6 +25,7 @@ import { formatDateBR, nomeCurto } from '../lib/format';
 import { GRUPOS_FILTRO } from '../lib/gruposClientes';
 import { foiContatadoRecentemente } from '../lib/contatos';
 import { cacheGet, cacheSet } from '../lib/cache';
+import EvitarTeclado from '../components/EvitarTeclado';
 
 type ClientesCache = {
   clientes: ClienteInatividade[];
@@ -207,7 +207,7 @@ export function ClientesScreen() {
     .sort((a, b) => (b.diasSemComprar ?? -1) - (a.diasSemComprar ?? -1));
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <EvitarTeclado style={styles.flex}>
     <View style={styles.container}>
       <Text style={styles.title}>Clientes em potencial</Text>
       <Text style={styles.subtitle}>
@@ -397,7 +397,7 @@ export function ClientesScreen() {
         }}
       />
     </View>
-    </KeyboardAvoidingView>
+    </EvitarTeclado>
   );
 }
 

@@ -6,7 +6,6 @@ import {
   BackHandler,
   Easing,
   FlatList,
-  KeyboardAvoidingView,
   Modal,
   PanResponder,
   Platform,
@@ -62,6 +61,7 @@ import {
   RespostaRapida,
   StatusChat,
 } from '../types/domain';
+import EvitarTeclado from '../components/EvitarTeclado';
 
 // A partir daqui (PC do balcão) lista e conversa ficam lado a lado.
 const LARGURA_DUAS_COLUNAS = 800;
@@ -1162,7 +1162,7 @@ function Conversa({
   }, [painelRecolhido, larguraPainel]);
 
   const corpo = (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <EvitarTeclado style={styles.flex}>
       <View style={styles.cabecalho}>
         {aoVoltar && (
           <Pressable onPress={aoVoltar} hitSlop={10} accessibilityLabel="Voltar para a lista">
@@ -1461,7 +1461,7 @@ function Conversa({
           </View>
         </Modal>
       )}
-    </KeyboardAvoidingView>
+    </EvitarTeclado>
   );
 
   if (!painelAoLado) return corpo;
@@ -1853,9 +1853,9 @@ function VincularCliente({ conversa, aoFechar, aoVincular }: VincularClienteProp
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={aoFechar}>
-      {/* Modal fica fora do KeyboardAvoidingView da conversa: sem este, os
+      {/* Modal fica fora do EvitarTeclado da conversa: sem este, os
           resultados e o Fechar ficavam debaixo do teclado no Android. */}
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <EvitarTeclado style={styles.flex}>
       <Pressable style={styles.modalFundo} onPress={aoFechar}>
         <Pressable style={[styles.modal, styles.modalComTeclado]} onPress={() => {}}>
           <Text style={styles.modalTitulo}>Vincular ao cadastro</Text>
@@ -1903,7 +1903,7 @@ function VincularCliente({ conversa, aoFechar, aoVincular }: VincularClienteProp
           </Pressable>
         </Pressable>
       </Pressable>
-      </KeyboardAvoidingView>
+      </EvitarTeclado>
     </Modal>
   );
 }

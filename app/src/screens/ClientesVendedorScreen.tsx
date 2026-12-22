@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   FlatList,
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -27,6 +26,7 @@ import { formatBRL, formatDateBR, nomeCurto } from '../lib/format';
 import { GRUPOS_FILTRO } from '../lib/gruposClientes';
 import { foiContatadoRecentemente } from '../lib/contatos';
 import { cacheGet, cacheSet } from '../lib/cache';
+import EvitarTeclado from '../components/EvitarTeclado';
 
 // Substituiu a aba "Ranking" (01/08/2026) — o ranking virou parte do
 // Painel (card "🏆 Ranking"), e essa aba passou a mostrar a carteira
@@ -216,7 +216,7 @@ export function ClientesVendedorScreen() {
   });
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <EvitarTeclado style={styles.flex}>
     <View style={styles.container}>
       <Text style={styles.title}>Meus clientes</Text>
       <Text style={styles.subtitle}>{clientes.length} cliente(s) atendido(s) por você</Text>
@@ -399,7 +399,7 @@ export function ClientesVendedorScreen() {
         }}
       />
     </View>
-    </KeyboardAvoidingView>
+    </EvitarTeclado>
   );
 }
 

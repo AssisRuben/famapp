@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -18,6 +17,7 @@ import { alertar, confirmar } from '../lib/alert';
 import { normalizarAtalho } from '../lib/respostasRapidas';
 import { colors } from '../theme/colors';
 import { RespostaRapida } from '../types/domain';
+import EvitarTeclado from './EvitarTeclado';
 
 const mensagemErro = (erro: unknown) => (erro instanceof Error ? erro.message : 'Tente novamente.');
 
@@ -171,9 +171,9 @@ export function GerenciarRespostas({ respostas, ehGestor, aoFechar, aoMudar }: G
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={edicao ? () => setEdicao(null) : aoFechar}>
-      {/* Modal fica fora do KeyboardAvoidingView do chat: sem este, o campo
+      {/* Modal fica fora do EvitarTeclado do chat: sem este, o campo
           Mensagem e o botão Salvar ficavam debaixo do teclado no Android. */}
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <EvitarTeclado style={styles.flex}>
       <View style={styles.fundo}>
         <View style={styles.janela}>
           {edicao ? (
@@ -260,7 +260,7 @@ export function GerenciarRespostas({ respostas, ehGestor, aoFechar, aoMudar }: G
           )}
         </View>
       </View>
-      </KeyboardAvoidingView>
+      </EvitarTeclado>
     </Modal>
   );
 }

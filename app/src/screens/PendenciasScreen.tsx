@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -22,6 +21,7 @@ import { colors } from '../theme/colors';
 import { formatDateBR, todayISO } from '../lib/format';
 import { alertar, confirmar } from '../lib/alert';
 import { ClienteBusca, Pendencia } from '../types/domain';
+import EvitarTeclado from '../components/EvitarTeclado';
 
 export function PendenciasScreen() {
   const { profile } = useAuth();
@@ -161,7 +161,7 @@ export function PendenciasScreen() {
   };
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <EvitarTeclado style={styles.flex}>
     <ScrollView
       style={styles.container}
       contentContainerStyle={styles.espacoInferiorExtra}
@@ -310,7 +310,7 @@ export function PendenciasScreen() {
         </Pressable>
       </Modal>
     </ScrollView>
-    </KeyboardAvoidingView>
+    </EvitarTeclado>
   );
 }
 

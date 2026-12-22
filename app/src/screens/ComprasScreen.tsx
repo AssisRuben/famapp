@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -36,6 +35,7 @@ import {
   PedidoPendenteCompra,
   SugestaoCompra,
 } from '../types/domain';
+import EvitarTeclado from '../components/EvitarTeclado';
 
 // "outros_administrativo" nunca aparece na sugestão (doseCerta.ts já
 // filtra fora, é serviço/ajuste de sistema, não produto pra repor) —
@@ -330,7 +330,7 @@ export function ComprasScreen() {
   };
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <EvitarTeclado style={styles.flex}>
     <ScrollView style={styles.container} contentContainerStyle={styles.espacoInferiorExtra} keyboardShouldPersistTaps="handled">
       <Text style={styles.title}>🛒 Sugestão de compras</Text>
       <Text style={styles.subtitle}>
@@ -737,9 +737,9 @@ export function ComprasScreen() {
       )}
 
       <Modal visible={modalOutrosAberto} transparent animationType="fade" onRequestClose={() => setModalOutrosAberto(false)}>
-        {/* O KeyboardAvoidingView da tela não alcança o Modal: sem este, a
+        {/* O EvitarTeclado da tela não alcança o Modal: sem este, a
             observação e o Confirmar podiam ficar debaixo do teclado. */}
-        <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <EvitarTeclado style={styles.flex}>
         <Pressable style={styles.modalFundo} onPress={() => setModalOutrosAberto(false)}>
           <Pressable style={styles.modalCartao} onPress={(e) => e.stopPropagation()}>
             <Text style={styles.cardTitulo}>Classificar como "Outros"</Text>
@@ -762,10 +762,10 @@ export function ComprasScreen() {
             </View>
           </Pressable>
         </Pressable>
-        </KeyboardAvoidingView>
+        </EvitarTeclado>
       </Modal>
     </ScrollView>
-    </KeyboardAvoidingView>
+    </EvitarTeclado>
   );
 }
 

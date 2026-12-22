@@ -3,7 +3,6 @@ import { ImagemChat } from './ImagemChat';
 import {
   ActivityIndicator,
   Image,
-  KeyboardAvoidingView,
   Linking,
   Modal,
   Platform,
@@ -20,6 +19,7 @@ import { AudioGravado, criarTocador, EstadoTocador, Gravacao, iniciarGravacao, s
 import { ArquivoEscolhido, esquecerUrl, urlMidia, useUrlMidia } from '../lib/midiaChat';
 import { CapaPdf, gerarCapaPdf, suportaCapaPdf } from '../lib/capaPdf';
 import { MensagemChat } from '../types/domain';
+import EvitarTeclado from './EvitarTeclado';
 
 const MAX_SEGUNDOS = 300;
 
@@ -378,9 +378,9 @@ export function PreviaArquivo({ arquivo, destinatario, aoFechar, aoEnviar }: Pre
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={aoFechar}>
-      {/* Modal fica fora do KeyboardAvoidingView do chat: sem este, a legenda
+      {/* Modal fica fora do EvitarTeclado do chat: sem este, a legenda
           ficava debaixo do teclado no Android. */}
-      <KeyboardAvoidingView style={styles.previaTeclado} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <EvitarTeclado style={styles.previaTeclado}>
       <View style={styles.previaFundo}>
         <View style={styles.previa}>
           <Text style={styles.previaTitulo} numberOfLines={1}>
@@ -429,7 +429,7 @@ export function PreviaArquivo({ arquivo, destinatario, aoFechar, aoEnviar }: Pre
           </View>
         </View>
       </View>
-      </KeyboardAvoidingView>
+      </EvitarTeclado>
     </Modal>
   );
 }

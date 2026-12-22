@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -32,6 +31,7 @@ import {
   rascunhoVazio,
 } from '../lib/kitsRascunho';
 import { MensagemAgente, ProdutoComVenda, RegraAgente } from '../types/domain';
+import EvitarTeclado from '../components/EvitarTeclado';
 
 // Conversa + rascunho ficam guardados no aparelho: recarregar a página
 // no meio da montagem não perde o trabalho.
@@ -198,9 +198,9 @@ function RegrasDaCasa({
 
   return (
     <Modal visible={visivel} transparent animationType="fade" onRequestClose={onFechar}>
-      {/* O KeyboardAvoidingView da tela não alcança o Modal: sem este, o
+      {/* O EvitarTeclado da tela não alcança o Modal: sem este, o
           campo "Nova regra" fica debaixo do teclado no Android. */}
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <EvitarTeclado style={styles.flex}>
       <View style={styles.modalFundo}>
         <View style={styles.modalCaixa}>
           <View style={styles.modalTopo}>
@@ -283,7 +283,7 @@ function RegrasDaCasa({
           )}
         </View>
       </View>
-      </KeyboardAvoidingView>
+      </EvitarTeclado>
     </Modal>
   );
 }
@@ -588,7 +588,7 @@ export function AgenteKitsScreen() {
   return (
     // Android é edge-to-edge: a janela não encolhe sozinha com o teclado.
     // Sem behavior no Android, a caixa de mensagem ficava coberta.
-    <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <EvitarTeclado style={styles.container}>
       <View style={styles.cabecalho}>
         <View style={styles.cabecalhoTexto}>
           <Text style={styles.title}>🤖 Assistente de promoções</Text>
@@ -656,7 +656,7 @@ export function AgenteKitsScreen() {
       ) : (
         painelRascunho
       )}
-    </KeyboardAvoidingView>
+    </EvitarTeclado>
   );
 }
 

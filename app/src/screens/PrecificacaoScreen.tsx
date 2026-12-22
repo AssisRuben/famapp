@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  KeyboardAvoidingView,
   ListRenderItemInfo,
   Platform,
   Pressable,
@@ -37,6 +36,7 @@ import {
   macroGrupoDoProduto,
 } from '../lib/macroGrupo';
 import { CampanhaProduto, ItemPrecificacao, TagPrecificacao } from '../types/domain';
+import EvitarTeclado from '../components/EvitarTeclado';
 
 const TAG_INFO: Record<TagPrecificacao, { label: string; cor: string }> = {
   candidato_reajuste: { label: '🔼 Candidato a reajuste', cor: colors.success },
@@ -345,7 +345,7 @@ export function PrecificacaoScreen() {
   };
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <EvitarTeclado style={styles.flex}>
     <FlatList
       style={styles.container}
       contentContainerStyle={styles.listContent}
@@ -525,7 +525,7 @@ export function PrecificacaoScreen() {
         </Card>
       }
     />
-    </KeyboardAvoidingView>
+    </EvitarTeclado>
   );
 }
 

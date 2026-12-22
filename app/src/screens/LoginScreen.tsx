@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Image,
-  KeyboardAvoidingView,
   Linking,
   Platform,
   Pressable,
@@ -15,6 +14,7 @@ import { useAuth } from '../context/AuthContext';
 import { colors } from '../theme/colors';
 import { buildWhatsAppUrl } from '../lib/whatsapp';
 import { alertar } from '../lib/alert';
+import EvitarTeclado from '../components/EvitarTeclado';
 
 const WHATSAPP_SUPORTE = '85988503418';
 
@@ -44,10 +44,7 @@ export function LoginScreen() {
   const [senha, setSenha] = useState('');
 
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-    >
+    <EvitarTeclado style={styles.flex}>
       <View style={styles.container}>
         <Image
           source={require('../../assets/conviva.jpg')}
@@ -97,7 +94,7 @@ export function LoginScreen() {
           </Text>
         </View>
       </View>
-    </KeyboardAvoidingView>
+    </EvitarTeclado>
   );
 }
 
