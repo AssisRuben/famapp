@@ -13,6 +13,20 @@
 --    guarda cada "não temos" enviado com o que o aviso mostrou e o que o
 --    vendedor fez (segurou, usou, fechou).
 --
+-- Revisão de 23/12 (os 19 "não temos" de 22-23/12 em chat_avisos_falta):
+--  * "ibuprofeno 600" punha Ibupril e Alivium como "o próprio produto"
+--    (casavam pelo princípio ativo), sem botão Usar, e a lista de outra
+--    marca ficava vazia. Agora, se a palavra está no NOME de algum produto,
+--    só esses são o produto pedido; as marcas com o mesmo princípio viram
+--    "mesmo remédio, outra marca". Princípio ativo só quando nenhum nome casa.
+--  * "confort master" virava FR MASTER CARE: o catálogo abrevia (FR CONFORT
+--    MAST). Palavra do catálogo que é o começo da palavra do texto (MAST de
+--    MASTER, 4+ letras) agora conta como acerto.
+--  * "Têm muitas entregas?" achava TAXA DE ENTREGA: taxas saem da busca e
+--    ENTREGAS e afins entram nas palavras comuns.
+--  * "?", "Valor", "ok" do cliente ocupavam as 4 mensagens lidas: agora só
+--    contam mensagens com alguma palavra de 4+ letras, até 6, em 6 h.
+--
 -- Medição de 30/11 a 20/12 (supabase/diagnostico_nao_temos.sql): em 57
 -- de 127 "não temos" o cliente não recebeu nenhuma opção, e essas
 -- conversas fecharam 19% contra 43% das que receberam alternativa.
@@ -62,18 +76,23 @@ with
 fontes as (
   select 1 as ordem, 'rascunho'::text as fonte, left(coalesce(p_texto, ''), 600) as txt
   union all
-  -- o que o cliente escreveu desde a última mensagem da loja (até 4); se a
-  -- loja já respondeu algo ("boa tarde"), as 2 últimas dele em 3 h
+  -- o que o cliente escreveu desde a última mensagem da loja (até 6); se a
+  -- loja já respondeu algo ("boa tarde"), as 3 últimas dele em 6 h. Só
+  -- contam mensagens com alguma palavra de 4+ letras: "?", "Valor?" e "ok"
+  -- não tomam o lugar da que diz o produto.
   select 2, 'cliente', coalesce((
     select string_agg(x.t, ' ') from (
-      select coalesce(case when m.tipo = 'audio' then tr.texto end, m.texto) as t,
-        m.criado_em, row_number() over (order by m.criado_em desc) as rn
-      from chat_mensagens m
-      left join chat_transcricoes tr on tr.mensagem_id = m.id and tr.status = 'feita'
-      where m.conversa_id = p_conversa and m.direcao = 'recebida' and m.apagada_em is null
-        and m.criado_em > now() - interval '3 hours'
+      select y.t, y.criado_em, row_number() over (order by y.criado_em desc) as rn
+      from (
+        select coalesce(case when m.tipo = 'audio' then tr.texto end, m.texto) as t, m.criado_em
+        from chat_mensagens m
+        left join chat_transcricoes tr on tr.mensagem_id = m.id and tr.status = 'feita'
+        where m.conversa_id = p_conversa and m.direcao = 'recebida' and m.apagada_em is null
+          and m.criado_em > now() - interval '6 hours'
+      ) y
+      where y.t ~ '[A-Za-zÀ-ÿ]{4,}' and lower(y.t) !~ '^\s*(valor|quanto|obrigad[oa]|bom dia|boa tarde|boa noite)\W*$'
     ) x
-    where x.rn <= 4 and (x.rn <= 2 or x.criado_em > (
+    where x.rn <= 6 and (x.rn <= 3 or x.criado_em > (
       select max(l.criado_em) from chat_mensagens l
       where l.conversa_id = p_conversa and l.direcao = 'enviada' and not l.automatica))), '')
 ),
@@ -112,7 +131,12 @@ comuns(w) as (
     || 'CRIANCA BEBE LIQUIDO PEQUENO GRANDE MEDIO GOTA SPRAY SOLUCAO SUSPENSAO SACHE SACHES '
     || 'ENVELOPE ENVELOPES EFERVESCENTE INJETAVEL AMPOLA SHAMPOO SABONETE CONDICIONADOR '
     || 'DESODORANTE LENCO LENCOS LENCINHO PANTS CALCINHA PAGO PAGAR PRESSA TRANSFERENCIA '
-    || 'COMPROVANTE CHAVE PAGAMENTO', ' '))
+    || 'COMPROVANTE CHAVE PAGAMENTO ENTREGAS ENTREGADOR ENTREGADORES MOTOQUEIRO MOTOBOY UBER '
+    || 'RAPIDO RAPIDA DEMORA DEMORAR DEMORANDO TESTE', ' '))
+),
+-- taxas (TAXA DE ENTREGA) são itens do caixa, não produto que falta
+catalogo as not materialized (
+  select * from produto_catalogo where nome not like 'TAXA %'
 ),
 laboratorios(w) as (
   select unnest(string_to_array(
@@ -153,17 +177,42 @@ extras as (
      or p.w in (select w from laboratorios)
      or f.w is not null
 ),
-exato as (
+nome_inteiro as (
   select t.ordem, t.fonte, t.termo, c.codigo
   from termos t
-  join produto_catalogo c
-    on (' ' || c.nome || ' ') like ('% ' || t.termo || ' %')
-    or (' ' || coalesce(c.principio_ativo, '') || ' ') like ('% ' || t.termo || ' %')
+  join catalogo c on (' ' || c.nome || ' ') like ('% ' || t.termo || ' %')
+),
+-- o catálogo abrevia: MAST (de MASTER) em FR CONFORT MAST. Palavra do nome
+-- com 4+ letras que é o começo da palavra do texto conta como acerto, mas
+-- só para produto que já casou outra palavra inteira ("confort master"):
+-- sozinha, PARA de "paracetamol" acharia qualquer coisa
+abreviado as (
+  select distinct t.ordem, t.fonte, t.termo, c.codigo
+  from termos t
+  join catalogo c on (' ' || c.nome) like ('% ' || left(t.termo, 4) || '%')
+  cross join lateral regexp_split_to_table(c.nome, '[^A-Z0-9]+') w
+  where length(t.termo) >= 5 and length(w) >= 4 and length(w) < length(t.termo)
+    and t.termo like w || '%'
+    and exists (select 1 from nome_inteiro n
+                where n.ordem = t.ordem and n.codigo = c.codigo and n.termo <> t.termo)
+),
+-- princípio ativo só quando a palavra não está no nome de nenhum produto:
+-- "ibuprofeno 600" é o IBUPROFENO 600MG; Ibupril e Alivium (mesmo
+-- princípio) vão para "mesmo remédio, outra marca", com o botão Usar
+exato as (
+  select * from nome_inteiro
+  union
+  select * from abreviado
+  union
+  select t.ordem, t.fonte, t.termo, c.codigo
+  from termos t
+  join catalogo c on (' ' || coalesce(c.principio_ativo, '') || ' ') like ('% ' || t.termo || ' %')
+  where not exists (select 1 from nome_inteiro n where n.ordem = t.ordem and n.termo = t.termo)
 ),
 prefixo as (
   select t.ordem, t.fonte, t.termo, c.codigo
   from termos t
-  join produto_catalogo c
+  join catalogo c
     on (' ' || c.nome) like ('% ' || left(t.termo, length(t.termo) - 1) || '%')
     or (' ' || coalesce(c.principio_ativo, '')) like ('% ' || left(t.termo, length(t.termo) - 1) || '%')
   where length(t.termo) >= 6
@@ -174,7 +223,7 @@ prefixo as (
 uma_letra as (
   select distinct t.ordem, t.fonte, t.termo, c.codigo
   from termos t
-  join produto_catalogo c on (' ' || c.nome) like ('% ' || left(t.termo, 3) || '%')
+  join catalogo c on (' ' || c.nome) like ('% ' || left(t.termo, 3) || '%')
   cross join lateral regexp_split_to_table(c.nome, '[^A-Z0-9]+') w
   where length(t.termo) >= 6
     and not exists (select 1 from exato e where e.ordem = t.ordem and e.termo = t.termo)

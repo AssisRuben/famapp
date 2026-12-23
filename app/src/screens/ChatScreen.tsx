@@ -283,6 +283,8 @@ export function ChatScreen() {
   const [plantao, setPlantao] = useState<boolean | null>(null);
   // hoje o banco desligou por inatividade (aviso abaixo do botão)
   const [desligado, setDesligado] = useState<{ em: string; minutos: number | null } | null>(null);
+  // explicação do botão só ao tocar no "i": o cartão fixo tomava a lista no celular (23/12/2026)
+  const [verAjudaPlantao, setVerAjudaPlantao] = useState(false);
   const gravandoPlantao = useRef(false);
   // Relê junto com a lista: o banco desliga quem passa 30 min sem
   // responder com cliente chegando e colega ativo (migracao_chat_transferir.sql).
@@ -379,6 +381,22 @@ export function ChatScreen() {
     return () => sub.remove();
   }, [focado, aberta, duasColunas]);
 
+  // Esc no site fecha a conversa (volta ao "Escolha uma conversa"), só
+  // com a aba do chat na tela (23/12/2026). Cede a vez quando o Esc já
+  // foi usado: janela aberta (o Modal do react-native-web fecha no keyup)
+  // ou a caixa de texto fechando a lista do "/", a citação ou a edição
+  // (ela chama preventDefault).
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !focado || !abertaId || typeof document === 'undefined') return;
+    const aoTeclar = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
+      setAbertaId(null);
+    };
+    document.addEventListener('keydown', aoTeclar);
+    return () => document.removeEventListener('keydown', aoTeclar);
+  }, [focado, abertaId]);
+
   const naFila = (c: ConversaChat) => c.responsavelId == null && c.situacao === 'aberta';
   const esperando = (c: ConversaChat) => c.esperandoDesde != null && !c.naoAtendimento;
   const minha = (c: ConversaChat) => c.responsavelId != null && c.responsavelId === profile?.id;
@@ -440,26 +458,44 @@ export function ChatScreen() {
       </View>
       {plantao != null && (
         <View style={styles.plantao}>
-          <View style={styles.flex}>
-            <Text style={styles.plantaoTexto}>Estou em atendimento</Text>
+          <View style={styles.plantaoLinha}>
+            <Pressable
+              style={styles.plantaoRotulo}
+              onPress={() => setVerAjudaPlantao((v) => !v)}
+              hitSlop={6}
+              accessibilityLabel="O que é Estou em atendimento"
+            >
+              <View style={[styles.plantaoPonto, plantao && styles.plantaoPontoLigado]} />
+              <Text style={styles.plantaoTexto} numberOfLines={1}>
+                Estou em atendimento
+              </Text>
+              <Ionicons name="information-circle-outline" size={16} color={colors.textMuted} />
+            </Pressable>
+            <Switch
+              value={plantao}
+              onValueChange={mudarPlantao}
+              trackColor={{ false: colors.border, true: colors.success }}
+              accessibilityLabel="Estou em atendimento"
+              style={styles.plantaoSwitch}
+            />
+          </View>
+          {/* desligado pelo banco fica sempre à vista: a pessoa precisa saber que parou de receber */}
+          {profile?.role === 'vendedor' && !plantao && desligado ? (
+            <Text style={[styles.plantaoDetalhe, styles.plantaoDetalheAviso]}>
+              Desligado às {hora(desligado.em)}: {desligado.minutos ?? 30} min sem resposta, e um colega ficou com as
+              conversas. Ligue de novo quando voltar.
+            </Text>
+          ) : verAjudaPlantao ? (
             <Text style={styles.plantaoDetalhe}>
               {profile?.role === 'vendedor'
                 ? plantao
                   ? 'Você recebe conversas novas até a loja fechar. Sem resposta, ela passa para um colega: em 3 min no 1º contato, em 15 min no meio do atendimento.'
-                  : desligado
-                    ? `Desligado às ${hora(desligado.em)}: ${desligado.minutos ?? 30} min sem resposta, e um colega ficou com as conversas. Ligue de novo quando voltar.`
-                    : 'Ligue para receber conversas. Ao desligar, as suas em andamento vão para os colegas.'
+                  : 'Ligue para receber conversas. Ao desligar, as suas em andamento vão para os colegas.'
                 : plantao
                   ? 'Você recebe os alertas de cliente sem dono até a loja fechar.'
                   : 'Ligue para receber os alertas de cliente sem dono no celular.'}
             </Text>
-          </View>
-          <Switch
-            value={plantao}
-            onValueChange={mudarPlantao}
-            trackColor={{ false: colors.border, true: colors.success }}
-            accessibilityLabel="Estou em atendimento"
-          />
+          ) : null}
         </View>
       )}
       {status && !status.configurado && (
@@ -660,6 +696,12 @@ function Conversa({
   const [alternativas, setAlternativas] = useState<AlternativasFalta | null>(null);
   const [avisoFechado, setAvisoFechado] = useState(false);
   const [segurou, setSegurou] = useState(false);
+  // enviar esperando a busca do estoque (ver enviar)
+  const [conferindo, setConferindo] = useState(false);
+  // texto para o qual "alternativas" foi calculado (o resultado fica na tela
+  // enquanto digita, então pode ser de um texto anterior)
+  const alternativasPara = useRef<string | null>(null);
+  const textoAtual = useRef('');
   // já viu o aviso (segurou uma vez ou tocou em "Usar"): enviar não para mais
   const avisoVisto = useRef(false);
   // texto de antes do "Usar": é nele que está o produto que faltou (depois
@@ -854,19 +896,21 @@ function Conversa({
   const listaAberta = comando != null && ocultoPara !== texto;
   useEffect(() => setSelecionada(0), [comando?.termo]);
 
+  textoAtual.current = texto;
   const mudarTexto = (novo: string) => {
     setTexto(novo);
     setCursor(null);
   };
 
   // ---------- "não temos": alternativa do estoque ----------
-  // Meio segundo depois de parar de digitar, pergunta ao banco o que há no
+  // Um instante depois de parar de digitar, pergunta ao banco o que há no
   // estoque (pelo nome no texto ou no que o cliente escreveu). Mantém o
   // último resultado na tela enquanto digita, para não piscar.
   const falta = conversa.podeResponder && !editando && !gravando && pareceFalta(texto);
   useEffect(() => {
     if (!falta) {
       setAlternativas(null);
+      alternativasPara.current = null;
       setAvisoFechado(false);
       setSegurou(false);
       avisoVisto.current = false;
@@ -879,12 +923,14 @@ function Conversa({
       repository
         .getAlternativasFaltaChat(conversa.id, texto)
         .then((r) => {
-          if (vivo) setAlternativas(r);
+          if (!vivo) return;
+          setAlternativas(r);
+          alternativasPara.current = texto;
         })
         .catch(() => {
           // sem aviso: o vendedor segue normal
         });
-    }, 500);
+    }, 300);
     return () => {
       vivo = false;
       clearTimeout(espera);
@@ -946,6 +992,39 @@ function Conversa({
       }
       return;
     }
+    if (conferindo) return;
+    // "Não temos" enviado antes de a busca do estoque voltar: o enviar
+    // espera por ela (até 4 s). Em 22-23/12, 12 de 19 "não temos" saíram
+    // sem o aviso ter aparecido: a busca leva ~0,8 s, às vezes 4 s, e o
+    // vendedor digita "não temos" e envia na hora.
+    if (falta && !avisoFechado && !avisoVisto.current && alternativasPara.current !== texto) {
+      const alvo = texto;
+      setConferindo(true);
+      Promise.race([
+        repository.getAlternativasFaltaChat(conversa.id, alvo),
+        new Promise<null>((ok) => setTimeout(() => ok(null), 4000)),
+      ])
+        .catch(() => null)
+        .then((r) => {
+          if (!montada.current) return;
+          setConferindo(false);
+          if (r) {
+            setAlternativas(r);
+            alternativasPara.current = alvo;
+          }
+          // continuou digitando enquanto esperava: não manda o texto velho
+          if (textoAtual.current !== alvo) return;
+          if (r && temOpcao(r)) {
+            avisoVisto.current = true;
+            usoAviso.current = { ...usoAviso.current, aviso: r, mostrado: true, segurou: true };
+            setSegurou(true);
+            return;
+          }
+          if (r) usoAviso.current.aviso = r;
+          despachar(limpo);
+        });
+      return;
+    }
     // "Não temos" com opção no estoque que o vendedor ainda não viu: o
     // primeiro enviar só chama a atenção; o segundo manda assim mesmo.
     if (avisoVisivel && temOpcao(avisoVisivel) && !avisoVisto.current) {
@@ -954,6 +1033,10 @@ function Conversa({
       setSegurou(true);
       return;
     }
+    despachar(limpo);
+  };
+
+  const despachar = (limpo: string) => {
     // "Não temos" enviado: o produto vai para Produto em falta como
     // detectado pela IA (o banco acha qual é; sem produto, não grava)
     if (falta) {
@@ -1309,6 +1392,9 @@ function Conversa({
         </View>
       )}
 
+      {conferindo && !avisoVisivel && (
+        <Text style={styles.conferindo}>Conferindo o estoque antes de enviar…</Text>
+      )}
       {avisoVisivel && (
         <AvisoFalta
           aviso={avisoVisivel}
@@ -1389,12 +1475,16 @@ function Conversa({
             </Pressable>
           ) : (
             <Pressable
-              style={[styles.enviar, !texto.trim() && styles.desabilitado]}
+              style={[styles.enviar, (!texto.trim() || conferindo) && styles.desabilitado]}
               onPress={enviar}
-              disabled={!texto.trim()}
-              accessibilityLabel={editando ? 'Salvar edição' : 'Enviar mensagem'}
+              disabled={!texto.trim() || conferindo}
+              accessibilityLabel={conferindo ? 'Conferindo o estoque' : editando ? 'Salvar edição' : 'Enviar mensagem'}
             >
-              <Ionicons name={editando ? 'checkmark' : 'send'} size={20} color={colors.white} />
+              {conferindo ? (
+                <ActivityIndicator size="small" color={colors.white} />
+              ) : (
+                <Ionicons name={editando ? 'checkmark' : 'send'} size={20} color={colors.white} />
+              )}
             </Pressable>
           )}
         </View>
@@ -1966,23 +2056,20 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   semConversa: { color: colors.textSecondary, textAlign: 'center', marginTop: 80 },
-  titulo: { fontSize: 18, fontWeight: '700', color: colors.textPrimary, marginBottom: 10 },
+  titulo: { fontSize: 18, fontWeight: '700', color: colors.textPrimary, marginBottom: 4 },
   tituloLinha: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
   voceE: { fontSize: 12, color: colors.textSecondary, maxWidth: '55%' },
   voceENome: { fontWeight: '700', color: colors.navy },
-  plantao: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 10,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.white,
-    marginBottom: 10,
-  },
-  plantaoTexto: { fontSize: 13, fontWeight: '700', color: colors.textPrimary },
-  plantaoDetalhe: { fontSize: 11, color: colors.textSecondary, marginTop: 1 },
+  // uma linha só, sem cartão: o cartão de 3 linhas empurrava a lista no celular
+  plantao: { marginBottom: 6 },
+  plantaoLinha: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 32 },
+  plantaoRotulo: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 },
+  plantaoPonto: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.border },
+  plantaoPontoLigado: { backgroundColor: colors.success },
+  plantaoTexto: { flexShrink: 1, fontSize: 13, fontWeight: '600', color: colors.textPrimary },
+  plantaoSwitch: { marginVertical: -6 },
+  plantaoDetalhe: { fontSize: 11, color: colors.textSecondary, marginBottom: 2 },
+  plantaoDetalheAviso: { color: '#9A3412' },
   espera: { marginTop: 24 },
   vazio: { color: colors.textSecondary, textAlign: 'center', marginTop: 32 },
   avisoConexao: {
@@ -1999,14 +2086,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingVertical: 7,
     fontSize: 14,
     color: colors.textPrimary,
   },
-  filtros: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginVertical: 10 },
+  filtros: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8, marginBottom: 6 },
   filtro: {
     paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingVertical: 5,
     borderRadius: 999,
     borderWidth: 1,
     borderColor: colors.border,
@@ -2202,6 +2289,15 @@ const styles = StyleSheet.create({
     backgroundColor: colors.success,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  conferindo: {
+    fontSize: 12,
+    color: '#92400E',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    backgroundColor: '#FFFBEB',
+    borderTopWidth: 1,
+    borderTopColor: '#FDE68A',
   },
   bloqueado: {
     textAlign: 'center',

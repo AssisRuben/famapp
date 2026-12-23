@@ -11,9 +11,11 @@ const SEM_ACENTO = /[\u0300-\u036f]/g;
 const FALTA =
   /\bnao (temos|tem|tenho|trabalhamos|vamos ter|estamos com|estou com)\b|\bacabou\b|\bem falta\b|\besgot|\bzerad|\bsem estoque\b|\bfaltando\b/;
 // "não tem taxa", "não tem problema", "acabou de sair"... não é produto:
-// sai do texto antes de procurar a falta.
+// sai do texto antes de procurar a falta. Entrega e encarte entraram em
+// 23/12/2026: "não tem entrega pra sair" foi gravado como falta da TAXA DE
+// ENTREGA, e "não temos encarte" acionava o aviso.
 const NAO_E_FALTA =
-  /\bnao tem (taxa|problema|como|risco|desconto|de que|porque|por que)\b|\bnao (temos|tem|tenho) (entregador|motoboy|troco|maquin\w*|receitas?)\b|\btaxa de entrega\b|\bacabou de\b/g;
+  /\bnao tem (taxa|problema|como|risco|desconto|de que|porque|por que)\b|\bnao (temos|tem|tenho) (entregas?|entregador\w*|motoboy\w*|motoqueiro\w*|moto|troco|maquin\w*|receitas?|encartes?|panfletos?|folhetos?|catalogo)\b|\btaxa de entrega\b|\bacabou de\b/g;
 
 function normalizar(texto: string): string {
   return texto.normalize('NFD').replace(SEM_ACENTO, '').toLowerCase().replace(/\s+/g, ' ');
