@@ -1217,6 +1217,10 @@ export interface ProdutoAlternativa {
   restrita: boolean;
   // mesmo princípio ativo: true = só muda a quantidade na caixa
   soEmbalagem: boolean;
+  // pelo grupo do Trier; null = não medicamento ou banco sem a revisão de 23/12
+  tipo: 'generico' | 'similar' | 'marca' | null;
+  // marca/fabricante do catálogo ("TEUTO", "PRATI DONADUZZI")
+  laboratorio: string | null;
 }
 
 export interface AlternativasFalta {

@@ -26,6 +26,9 @@
 --    ENTREGAS e afins entram nas palavras comuns.
 --  * "?", "Valor", "ok" do cliente ocupavam as 4 mensagens lidas: agora só
 --    contam mensagens com alguma palavra de 4+ letras, até 6, em 6 h.
+--  * Cada produto do aviso diz se é genérico, similar ou de marca (pelo
+--    grupo do Trier) e o laboratório: dois "IBUPROFENO 600MG 10CAP MOLE"
+--    só se distinguem por ele (Teuto, Medquímica).
 --
 -- Medição de 30/11 a 20/12 (supabase/diagnostico_nao_temos.sql): em 57
 -- de 127 "não temos" o cliente não recebeu nenhuma opção, e essas
@@ -295,8 +298,14 @@ restrito(re) as (
   select 'LEVOTIROXINA|VARFARINA|FENITOINA|CARBAMAZEPINA|CARBONATO DE LITIO|DIGOXINA|'
       || 'CICLOSPORINA|TACROLIMO|VALPRO|DIVALPROEX|LAMOTRIGINA|TEOFILINA|FENOBARBITAL'
 ),
+-- tipo pelo GRUPO do Trier (a categoria vem trocada: genérico com categoria
+-- ETICO); laboratório pela marca. Os dois aparecem no aviso e o tipo entra
+-- na frase do "Usar" ("Mas temos o genérico...")
 com_nome as (
-  select a.codigo, a.nome, a.estoque_atual as estoque, a.preco_venda as preco, a.controlado
+  select a.codigo, a.nome, a.estoque_atual as estoque, a.preco_venda as preco, a.controlado,
+    case when a.grupo like 'GENERICO%' then 'generico' when a.grupo like 'SIMILAR%' then 'similar'
+         when a.grupo like 'ETICO%' then 'marca' end as tipo,
+    nullif(btrim(a.marca), '') as laboratorio
   from alvo a where a.estoque_atual > 0
   order by a.estoque_atual desc limit 5
 ),
@@ -313,7 +322,10 @@ falta as (
 equivalentes as (
   select c.codigo, c.nome, c.estoque_atual as estoque, c.preco_venda as preco,
     nullif(btrim(coalesce(c.tipo_lista, '')), '') is not null as controlado,
-    coalesce(c.principio_ativo, '') ~ (select re from restrito) as restrita
+    coalesce(c.principio_ativo, '') ~ (select re from restrito) as restrita,
+    case when c.grupo like 'GENERICO%' then 'generico' when c.grupo like 'SIMILAR%' then 'similar'
+         when c.grupo like 'ETICO%' then 'marca' end as tipo,
+    nullif(btrim(c.marca), '') as laboratorio
   from produto_catalogo c
   where c.estoque_atual > 0
     and c.chave_equivalencia in (select chave_equivalencia from alvo where chave_equivalencia is not null)
@@ -330,7 +342,10 @@ mesmo_principio as (
     coalesce(c.principio_ativo, '') ~ (select re from restrito) as restrita,
     regexp_replace(coalesce(c.chave_equivalencia, ''), '\|[^|]*$', '') in (
       select regexp_replace(a.chave_equivalencia, '\|[^|]*$', '') from alvo a
-      where a.chave_equivalencia is not null) as so_embalagem
+      where a.chave_equivalencia is not null) as so_embalagem,
+    case when c.grupo like 'GENERICO%' then 'generico' when c.grupo like 'SIMILAR%' then 'similar'
+         when c.grupo like 'ETICO%' then 'marca' end as tipo,
+    nullif(btrim(c.marca), '') as laboratorio
   from produto_catalogo c
   where c.estoque_atual > 0
     and c.principio_ativo in (select principio_ativo from alvo where principio_ativo is not null)

@@ -2127,8 +2127,8 @@ class MockRepository implements DataRepository {
 
   // Demonstração: qualquer "não temos" mostra uma troca de marca e um parecido.
   async getAlternativasFaltaChat(_conversaId: string, texto: string): Promise<AlternativasFalta | null> {
-    const item = (codigo: number, nome: string, estoque: number, preco: number, extra: Partial<ProdutoAlternativa> = {}) => ({
-      codigo, nome, estoque, preco, controlado: false, restrita: false, soEmbalagem: false, ...extra,
+    const item = (codigo: number, nome: string, estoque: number, preco: number, extra: Partial<ProdutoAlternativa> = {}): ProdutoAlternativa => ({
+      codigo, nome, estoque, preco, controlado: false, restrita: false, soEmbalagem: false, tipo: null, laboratorio: null, ...extra,
     });
     const fralda = /fralda|mastersoft|confort/i.test(texto);
     return {
@@ -2138,8 +2138,13 @@ class MockRepository implements DataRepository {
       certeza: true,
       estoqueEm: new Date().toISOString(),
       comNome: [],
-      equivalentes: fralda ? [] : [item(2336, 'TORSILAX 30CP', 42, 37.88)],
-      mesmoPrincipio: fralda ? [] : [item(3846, 'TORSILAX 12CP', 8, 18.45, { soEmbalagem: true })],
+      equivalentes: fralda
+        ? []
+        : [
+            item(2336, 'TORSILAX 30CP', 42, 37.88, { tipo: 'marca', laboratorio: 'NEO QUIMICA' }),
+            item(2337, 'CAR+CAF+DICLO+PARACET 30CP', 12, 19.9, { tipo: 'generico', laboratorio: 'TEUTO' }),
+          ],
+      mesmoPrincipio: fralda ? [] : [item(3846, 'TORSILAX 12CP', 8, 18.45, { soEmbalagem: true, tipo: 'marca' })],
       parecidos: fralda ? [item(23887, 'ROUP INT CONFORT PANTS G/XG 16', 3, 38.99)] : [],
     };
   }

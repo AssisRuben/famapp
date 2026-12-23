@@ -2609,6 +2609,8 @@ class SupabaseRepository implements DataRepository {
         controlado: !!p.controlado,
         restrita: !!p.restrita,
         soEmbalagem: !!p.so_embalagem,
+        tipo: p.tipo === 'generico' || p.tipo === 'similar' || p.tipo === 'marca' ? p.tipo : null,
+        laboratorio: p.laboratorio ? String(p.laboratorio) : null,
       }));
     return {
       fonte: r.fonte ?? null,

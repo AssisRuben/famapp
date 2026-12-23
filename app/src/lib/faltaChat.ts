@@ -78,14 +78,32 @@ export function nomeLegivel(nome: string): string {
     .join(' ');
 }
 
+// Etiqueta do tipo no aviso (pelo grupo do Trier)
+export const ROTULO_TIPO: Record<'generico' | 'similar' | 'marca', string> = {
+  generico: 'Genérico',
+  similar: 'Similar',
+  marca: 'Marca',
+};
+
+// "PRATI DONADUZZI" -> "Prati Donaduzzi"
+export function laboratorioLegivel(lab: string | null): string | null {
+  if (!lab) return null;
+  return lab
+    .trim()
+    .toLowerCase()
+    .replace(/(^|[\s/-])(\p{L})/gu, (_, sep: string, letra: string) => sep + letra.toUpperCase());
+}
+
 // Frase que entra no fim do que o vendedor escreveu: preço com a pergunta
 // de fechamento junto (o guia de fechamento: preço solto fecha menos).
+// Genérico e similar vão ditos: o cliente pergunta "tem genérico?".
 export function fraseAlternativa(p: ProdutoAlternativa, lista: 'equivalentes' | 'mesmoPrincipio' | 'parecidos'): string {
   const nome = nomeLegivel(p.nome);
   const preco = p.preco != null && p.preco > 0 ? ` por ${formatBRL(p.preco)}` : '';
+  const tipo = p.tipo === 'generico' ? 'o genérico ' : p.tipo === 'similar' ? 'o similar ' : '';
   const igual =
     lista === 'equivalentes' ? ', mesmo remédio e mesma dose,' : lista === 'mesmoPrincipio' ? ', mesmo remédio em outra caixa,' : '';
-  return `Mas temos ${nome}${igual}${preco}. Posso mandar entregar?`;
+  return `Mas temos ${tipo}${nome}${igual}${preco}. Posso mandar entregar?`;
 }
 
 export function juntarFrase(texto: string, frase: string): string {

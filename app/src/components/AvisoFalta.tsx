@@ -8,7 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { AlternativasFalta, ProdutoAlternativa } from '../types/domain';
 import { formatBRL, formatDateHoraBR } from '../lib/format';
-import { fraseAlternativa, nomeLegivel, podeOferecer, temOpcao } from '../lib/faltaChat';
+import { ROTULO_TIPO, fraseAlternativa, laboratorioLegivel, nomeLegivel, podeOferecer, temOpcao } from '../lib/faltaChat';
 
 type Lista = 'equivalentes' | 'mesmoPrincipio' | 'parecidos';
 
@@ -58,7 +58,7 @@ export function AvisoFalta({ aviso: recebido, segurou, aoUsar, aoFechar }: Props
           </Secao>
         )}
         {aviso.equivalentes.length > 0 && (
-          <Secao titulo="Mesmo remédio, outra marca:">
+          <Secao titulo="Mesmo remédio e mesma dose:">
             {aviso.equivalentes.map((p) => (
               <Item key={p.codigo} produto={p} lista="equivalentes" aoUsar={aoUsar} />
             ))}
@@ -125,10 +125,14 @@ function Item({
 }) {
   const usar = lista && aoUsar && podeOferecer(p, lista);
   const bloqueio = lista && !usar ? (p.restrita ? 'troca só com acompanhamento' : p.controlado ? 'com receita: farmacêutica' : null) : null;
+  const lab = laboratorioLegivel(p.laboratorio);
   return (
     <View style={styles.item}>
       <Text style={styles.itemTexto} numberOfLines={2}>
         <Text style={styles.itemNome}>{nomeLegivel(p.nome)}</Text>
+        {p.tipo ? (
+          <Text style={[styles.tipo, styles[p.tipo]]}>{`  ${ROTULO_TIPO[p.tipo]}${lab ? ` ${lab}` : ''}`}</Text>
+        ) : null}
         {` · ${p.estoque} un`}
         {p.preco != null && p.preco > 0 ? ` · ${formatBRL(p.preco)}` : ''}
         {bloqueio ? <Text style={styles.itemBloqueio}>{` · ${bloqueio}`}</Text> : null}
@@ -167,6 +171,11 @@ const styles = StyleSheet.create({
   itemTexto: { flex: 1, fontSize: 13, color: colors.textSecondary },
   itemNome: { color: colors.textPrimary, fontWeight: '600' },
   itemBloqueio: { color: '#92400E' },
+  // tipo do remédio: cor no texto (o vendedor bate o olho e acha o genérico)
+  tipo: { fontSize: 12, fontWeight: '700' },
+  generico: { color: '#047857' },
+  similar: { color: '#1D4ED8' },
+  marca: { color: colors.textSecondary },
   usar: {
     paddingHorizontal: 12,
     paddingVertical: 5,
