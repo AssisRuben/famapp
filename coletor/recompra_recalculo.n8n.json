@@ -1,5 +1,5 @@
 {
-  "name": "Recompra prevista - recalculo a cada 30 min",
+  "name": "Recompra prevista - recalculo 1h e 14h",
   "nodes": [
     {
       "id": "nota-recompra",
@@ -8,14 +8,14 @@
       "typeVersion": 1,
       "position": [-360, 200],
       "parameters": {
-        "content": "## Recompra pré-calculada (29/09/2026)\nRefaz cliente_produto_habito e cliente_produto_vendedor (hábito de compra por cliente x remédio equivalente). É o que alimenta \"Hora de recomprar\" em Alertas, Clientes e Meus clientes — antes esse cálculo rodava a cada abertura de tela e deixava tudo lento.\n\nAntes de ativar: rodar supabase/migracao_recompra_pre_calculada.sql e selecionar a credencial Postgres do farmapp (a mesma do workflow incremental).",
+        "content": "## Recompra pré-calculada (29/09/2026)\nRefaz cliente_produto_habito e cliente_produto_vendedor (hábito de compra por cliente x remédio equivalente). É o que alimenta \"Hora de recomprar\" em Alertas, Clientes e Meus clientes — antes esse cálculo rodava a cada abertura de tela e deixava tudo lento.\n\nHorário (23/12/2026): era a cada 30 min; passou a 1h e 14h. A previsão é em dias, e o recálculo lê todas as vendas a cada vez. Efeito: quem comprou só sai de \"Hora de recomprar\" no recálculo seguinte.\n\nAntes de ativar: rodar supabase/migracao_recompra_pre_calculada.sql e selecionar a credencial Postgres do farmapp (a mesma do workflow incremental).",
         "height": 240,
         "width": 420
       }
     },
     {
       "id": "trigger-recompra",
-      "name": "A cada 30 min",
+      "name": "1h e 14h",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
       "position": [-320, 500],
@@ -23,8 +23,8 @@
         "rule": {
           "interval": [
             {
-              "field": "minutes",
-              "minutesInterval": 30
+              "field": "cronExpression",
+              "expression": "0 1,14 * * *"
             }
           ]
         }
@@ -49,7 +49,7 @@
     }
   ],
   "connections": {
-    "A cada 30 min": {
+    "1h e 14h": {
       "main": [[{ "node": "Recalcular recompra", "type": "main", "index": 0 }]]
     }
   },
