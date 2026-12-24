@@ -17,8 +17,8 @@
 --   - cliente_produto_vendedor: quais vendedores já venderam aquele
 --     remédio pra aquele cliente;
 --   - fn_recalcular_clientes_produtos(): refaz as duas tabelas — chamada
---     pelo n8n a cada 30 min (coletor/recompra_recalculo.n8n.json), logo
---     depois do sync de vendas;
+--     pelo n8n às 1h e 14h (coletor/recompra_afinidade.n8n.json; era a
+--     cada 30 min até 23/12/2026);
 --   - as duas views continuam com o MESMO nome e as MESMAS colunas, na
 --     mesma ordem — o app não muda. Só o que depende de "hoje" (dias
 --     desde a última compra, hora de recomprar, dias pra previsão) é

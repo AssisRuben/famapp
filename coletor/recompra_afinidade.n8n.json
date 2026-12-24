@@ -1,0 +1,158 @@
+{
+  "name": "Recompra prevista e afinidade",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Afinidade de produtos (Fase B, 30/09/2026)\nRecalcula produto_afinidade (pares comprados juntos, por remédio equivalente) 1x por dia. O app usa via fn_sugestoes_cliente() no painel do cliente (\"Combina com o que ele compra\").\n\nAntes de ativar: rodar supabase/migracao_afinidade_cliente.sql e selecionar a credencial Postgres do farmapp (a mesma do workflow incremental).",
+        "height": 220,
+        "width": 420
+      },
+      "id": "c1fd2731-ce47-4e39-8a71-20a41dc4c4a2",
+      "name": "Leia antes de importar",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 6,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      },
+      "id": "72f30f46-593c-44b5-b137-90899f431b1e",
+      "name": "Todo dia as 06:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        48,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select fn_recalcular_afinidade() as pares_gravados;",
+        "options": {}
+      },
+      "id": "d6818833-79c5-4a55-b0a4-f98bedd63c80",
+      "name": "Recalcular afinidade",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        320,
+        288
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "9t6rgLcdLo6XJ7Tw",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 1,14 * * *"
+            }
+          ]
+        }
+      },
+      "id": "0500b8f8-367d-45ad-aa14-80c65d8aee26",
+      "name": "1h e 14h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        64,
+        848
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select fn_recalcular_clientes_produtos() as linhas_gravadas;",
+        "options": {}
+      },
+      "id": "917991e0-45e3-4edf-ba2d-c97827364f78",
+      "name": "Recalcular recompra",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        336,
+        848
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "9t6rgLcdLo6XJ7Tw",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## Recompra pré-calculada (29/09/2026)\nRefaz cliente_produto_habito e cliente_produto_vendedor (hábito de compra por cliente x remédio equivalente). É o que alimenta \"Hora de recomprar\" em Alertas, Clientes e Meus clientes — antes esse cálculo rodava a cada abertura de tela e deixava tudo lento.\n\nHorário (23/12/2026): era a cada 30 min; passou a 1h e 14h. A previsão é em dias, e o recálculo lê todas as vendas a cada vez. Efeito: quem comprou só sai de \"Hora de recomprar\" no recálculo seguinte.\n\nAntes de ativar: rodar supabase/migracao_recompra_pre_calculada.sql e selecionar a credencial Postgres do farmapp (a mesma do workflow incremental).",
+        "height": 240,
+        "width": 420
+      },
+      "id": "47b6b38f-46c2-462b-a901-9a4b59d358cf",
+      "name": "Leia antes de importar1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        16,
+        544
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Todo dia as 06:30": {
+      "main": [
+        [
+          {
+            "node": "Recalcular afinidade",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "1h e 14h": {
+      "main": [
+        [
+          {
+            "node": "Recalcular recompra",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "timezone": "America/Sao_Paulo",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "b5b084ed-743c-49f7-81d0-e77ad396b723",
+  "meta": {
+    "instanceId": "3c6254208dfc25270c0f6139aedc58cb4cf18d05739e92e54e373b12bd587439"
+  },
+  "nodeGroups": [],
+  "id": "VX5NhLRiT6MTFeQp",
+  "tags": []
+}

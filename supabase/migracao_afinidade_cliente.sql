@@ -6,7 +6,7 @@
 -- próprio código) — por código os pares ficam raros demais com 9 meses de
 -- histórico. lift = quantas vezes mais a dupla aparece junta do que o
 -- acaso explicaria (mesmo critério de fn_sugerir_pares_afinidade, dos
--- Kits). Recalculada 1x por dia pelo n8n (coletor/afinidade_diaria.n8n.json)
+-- Kits). Recalculada 1x por dia pelo n8n (coletor/recompra_afinidade.n8n.json, às 6h30)
 -- via fn_recalcular_afinidade() — custo do self-join fica fora da tela.
 --
 -- fn_sugestoes_cliente(cliente): até N produtos que COMBINAM com o que o
