@@ -1211,7 +1211,8 @@ export interface ProdutoAlternativa {
   nome: string;
   estoque: number;
   preco: number | null;
-  // receita controlada ou antimicrobiano: não oferece pelo chat sem a farmacêutica
+  // receita controlada ou antimicrobiano: o aviso marca "com receita" e o
+  // balconista confere a receita (desde 25/12/2026 também tem "Usar")
   controlado: boolean;
   // faixa terapêutica estreita: troca de marca só com acompanhamento
   restrita: boolean;

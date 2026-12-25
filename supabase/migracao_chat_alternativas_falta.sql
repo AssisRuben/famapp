@@ -46,7 +46,9 @@
 --   parecidos ....... não medicamento (fralda, lenço, cosmético...): mesmo
 --                     tipo de produto, outra marca, com estoque e saída
 -- Remédio controlado/antimicrobiano (tipo_lista) e troca_restrita vão
--- marcados; o app não oferece "Usar" para eles.
+-- marcados. Desde 25/12/2026 o app oferece "Usar" também para controlado
+-- e para outra dose ou forma (o balconista confere a receita); só
+-- troca_restrita continua sem "Usar".
 --
 -- Como acha o produto (sem extensão: pg_trgm não está instalada):
 --  1. Lê primeiro o texto do vendedor; se não achar produto nele, as

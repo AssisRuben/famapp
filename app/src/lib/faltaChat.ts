@@ -25,12 +25,12 @@ export function pareceFalta(texto: string): boolean {
   return FALTA.test(normalizar(texto).replace(NAO_E_FALTA, ' '));
 }
 
-// Pode oferecer direto (botão "Usar"): sem receita controlada, sem troca
-// restrita e, no mesmo princípio ativo, só se mudar apenas a caixa.
-export function podeOferecer(p: ProdutoAlternativa, lista: 'equivalentes' | 'mesmoPrincipio' | 'parecidos'): boolean {
-  if (p.controlado || p.restrita) return false;
-  if (lista === 'mesmoPrincipio') return p.soEmbalagem;
-  return true;
+// Pode oferecer direto (botão "Usar"): tudo, menos a troca restrita
+// (faixa terapêutica estreita). Decisão do usuário (25/12/2026): remédio
+// com receita e outra dose ou forma também ganham "Usar"; quem confere a
+// receita é o balconista, não a farmacêutica.
+export function podeOferecer(p: ProdutoAlternativa, _lista: 'equivalentes' | 'mesmoPrincipio' | 'parecidos'): boolean {
+  return !p.restrita;
 }
 
 // Sem certeza do produto não há opção a mostrar: a lista seria de outro
@@ -41,7 +41,7 @@ export function temOpcao(a: AlternativasFalta | null): boolean {
     a.comNome.length > 0 ||
     a.equivalentes.length > 0 ||
     a.parecidos.length > 0 ||
-    a.mesmoPrincipio.some((p) => p.soEmbalagem)
+    a.mesmoPrincipio.length > 0
   );
 }
 
@@ -101,8 +101,15 @@ export function fraseAlternativa(p: ProdutoAlternativa, lista: 'equivalentes' | 
   const nome = nomeLegivel(p.nome);
   const preco = p.preco != null && p.preco > 0 ? ` por ${formatBRL(p.preco)}` : '';
   const tipo = p.tipo === 'generico' ? 'o genérico ' : p.tipo === 'similar' ? 'o similar ' : '';
+  // outra dose ou forma vai dita: o cliente precisa ver que não é igual
   const igual =
-    lista === 'equivalentes' ? ', mesmo remédio e mesma dose,' : lista === 'mesmoPrincipio' ? ', mesmo remédio em outra caixa,' : '';
+    lista === 'equivalentes'
+      ? ', mesmo remédio e mesma dose,'
+      : lista === 'mesmoPrincipio'
+        ? p.soEmbalagem
+          ? ', mesmo remédio em outra caixa,'
+          : ', mesmo remédio em outra dose ou apresentação,'
+        : '';
   return `Mas temos ${tipo}${nome}${igual}${preco}. Posso mandar entregar?`;
 }
 

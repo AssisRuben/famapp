@@ -79,9 +79,9 @@ export function AvisoFalta({ aviso: recebido, segurou, aoUsar, aoFechar }: Props
           </Secao>
         )}
         {outraDose.length > 0 && (
-          <Secao titulo="Outra dose ou forma: só com a farmacêutica.">
+          <Secao titulo="Mesmo remédio, outra dose ou forma (confira a receita):">
             {outraDose.map((p) => (
-              <Item key={p.codigo} produto={p} />
+              <Item key={p.codigo} produto={p} lista="mesmoPrincipio" aoUsar={aoUsar} />
             ))}
           </Secao>
         )}
@@ -124,7 +124,8 @@ function Item({
   aoUsar?: (frase: string, codigo: number) => void;
 }) {
   const usar = lista && aoUsar && podeOferecer(p, lista);
-  const bloqueio = lista && !usar ? (p.restrita ? 'troca só com acompanhamento' : p.controlado ? 'com receita: farmacêutica' : null) : null;
+  // "com receita" é lembrete para o balconista conferir; não tira o "Usar"
+  const bloqueio = lista && !usar && p.restrita ? 'troca só com acompanhamento' : p.controlado ? 'com receita' : null;
   const lab = laboratorioLegivel(p.laboratorio);
   return (
     <View style={styles.item}>
